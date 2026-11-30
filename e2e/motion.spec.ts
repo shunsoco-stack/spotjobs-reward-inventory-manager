@@ -69,10 +69,10 @@ test('UI motion gives immediate feedback without blocking navigation or sheets',
   const sheetProfile = await motionProfile(page, '.sheet[open]', sheetAnimationName);
   expect(sheetProfile.duration).toBeGreaterThanOrEqual(400);
   expect(sheetProfile.firstTransform).toContain(await page.evaluate(() => window.innerWidth < 600 ? '72px' : '28px'));
-  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('hidden');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflowY)).toBe('hidden');
   await dialog.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflowY)).toBe('visible');
 
   await simulatorView(page);
   const simulatorInput = page.locator('.simulator-number input');
@@ -127,7 +127,7 @@ test('reduced motion removes transitions while every action remains usable', asy
   expect(sheetMotion.animationDuration).toBe('0s');
   await dialog.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflowY)).toBe('visible');
 
   await simulatorView(page);
   await page.locator('.simulator-input .quick-amounts').getByRole('button', { name: '+20', exact: true }).click();

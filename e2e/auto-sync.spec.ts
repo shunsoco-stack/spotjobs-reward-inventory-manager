@@ -100,7 +100,7 @@ test('encrypted SPOTJOBS sync imports once, clears review, and honors delete tom
   await navigate(page, '履歴');
   await page.locator('.record-row').filter({ hasText: '補充' }).click();
   await editor.getByRole('button', { name: 'この記録を削除', exact: true }).click();
-  await editor.getByRole('button', { name: '削除する', exact: true }).click();
+  await page.getByRole('dialog', { name: '記録を削除しますか？', exact: true }).getByRole('button', { name: '削除する', exact: true }).click();
   await expect(page.locator('.record-row')).toHaveCount(1);
   await closeNotice(page);
   await navigate(page, '設定');

@@ -1,9 +1,12 @@
 'use client';
 
-import { useMemo, useState, type CSSProperties } from 'react';
-import { ArrowDownToLine, ArrowRight, ArrowUpFromLine, Battery, Check, ChevronLeft, ChevronRight, CircleAlert, CloudDownload, History, Pencil, ScanLine, Share2, Target, TrendingUp, Zap } from 'lucide-react';
+import { useId, useMemo, useState, type CSSProperties } from 'react';
+import { ArrowDownToLine, ArrowRight, ArrowUpFromLine, Battery, Check, ChevronLeft, ChevronRight, CircleAlert, CloudDownload, History, Pencil, ScanLine, Search, Share2, Target, TrendingUp, Zap } from 'lucide-react';
 import { addDays, earningsOverview, goalAdditional, inventoryDays, monthStartFor, simulateAdditional, tierProjections, type Area, type Calculation, type EnrichedRecord, type Settings, type WorkRecord } from '@/lib/core';
+import { SwipeRecordRow } from './swipe-record-row';
 import { AREAS, dateLabel, Empty, KineticGlyphs, money, shortDate, typeLabel, weekday, WeekPicker } from './ui';
+import { SegmentedControl } from './segmented-control';
+import styles from './view-controls.module.css';
 
 interface Shared { summary: Calculation; settings: Settings; today: string; }
 export type View = 'home' | 'refill' | 'pickup' | 'history' | 'settings' | 'inventory' | 'weekly' | 'simulator';
@@ -132,13 +135,105 @@ export function InventoryView({ summary: s, today, onInventoryEdit, onStocktake,
     <section className="panel"><h2>取出日ごとの残り</h2>{s.inventory.batches.length ? <div className="batch-list">{s.inventory.batches.map(b => <div key={b.id}><div><strong>{b.pickupDate ? `${dateLabel(b.pickupDate)} 取出` : '取出日不明'}</strong><span>{b.expiresOn ? `早期対象の目安 ${dateLabel(b.expiresOn)}まで` : '早期判定の対象外'}</span></div><b>{b.remaining}本</b></div>)}</div> : <Empty>手元に記録されたバッテリーはありません。</Empty>}<p className="field-hint">古い取出分から消費する先入先出です。棚卸で増えた分の取出日は不明として扱います。</p></section></div>;
 }
 
-export function RecordList({ records, settings, onEdit }: { records: EnrichedRecord[]; settings: Settings; onEdit: (r: WorkRecord) => void }) {
+export function RecordList({ records, settings, onEdit, onDelete }: {
+  records: EnrichedRecord[];
+  settings: Settings;
+  onEdit: (r: WorkRecord) => void;
+  onDelete?: (r: WorkRecord) => void;
+}) {
+  const [revealedRecord, setRevealedRecord] = useState<string | null>(null);
+  if (revealedRecord && !records.some(record => record.id === revealedRecord)) setRevealedRecord(null);
   if (!records.length) return <Empty>記録はまだありません。</Empty>;
-  return <div className="record-list">{records.map(r => { const Icon = r.type === 'refill' ? ArrowDownToLine : r.type === 'pickup' ? ArrowUpFromLine : ScanLine; return <button className={`record-row ${r.type}`} key={r.id} onClick={() => onEdit(r)}><span className={`round-icon ${r.type}`}><Icon size={21}/></span><span className="record-description"><strong>{typeLabel(r.type)} <span>{dateLabel(r.date)}</span></strong><small>{r.type === 'refill' ? `${settings.regionNames[r.area]} · 早期 ${r.earlyCount}本` : r.type === 'pickup' ? '在庫に追加' : r.applied ? '在庫へ反映済み' : '確認記録のみ'}</small>{r.note && <small className="record-note">{r.note}</small>}{r.errors.length > 0 && <small className="warning-text">要確認：{r.errors[0]}</small>}</span><span className="record-value"><strong>{r.quantity}<small>本</small></strong><small>{r.type === 'refill' ? `¥${money(r.total)}` : `在庫 ${r.stockAfter}本`}</small></span><Pencil size={16}/></button>; })}</div>;
+  return <div className="record-list">{records.map(record => {
+    const Icon = record.type === 'refill' ? ArrowDownToLine : record.type === 'pickup' ? ArrowUpFromLine : ScanLine;
+    const date = dateLabel(record.date);
+    const type = typeLabel(record.type);
+    const details = record.type === 'refill' ? `${settings.regionNames[record.area]} · 早期 ${record.earlyCount}本`
+      : record.type === 'pickup' ? '在庫に追加' : record.applied ? '在庫へ反映済み' : '確認記録のみ';
+    const value = record.type === 'refill' ? `¥${money(record.total)}` : `在庫 ${record.stockAfter}本`;
+    const row = <button className={`record-row ${record.type}`} type="button" key={record.id} onClick={() => {
+      setRevealedRecord(null);
+      onEdit(record);
+    }}>
+      <span className={`round-icon ${record.type}`}><Icon size={21}/></span>
+      <span className="record-description">
+        <strong>{type} <span>{date}</span></strong>
+        <small>{details}</small>
+        {record.note && <small className="record-note">{record.note}</small>}
+        {record.errors.length > 0 && <small className="warning-text">要確認：{record.errors[0]}</small>}
+      </span>
+      <span className="record-value"><strong>{record.quantity}<small>本</small></strong><small>{value}</small></span>
+      <Pencil size={16}/>
+    </button>;
+    return onDelete ? <SwipeRecordRow
+      key={record.id}
+      revealed={revealedRecord === record.id}
+      onRevealChange={reveal => setRevealedRecord(reveal ? record.id : null)}
+      onDelete={() => onDelete(record)}
+      deleteLabel={`${date}の${type}${record.quantity}本の記録を削除`}
+    >{row}</SwipeRecordRow> : row;
+  })}</div>;
 }
-export function HistoryView({ summary, settings, onEdit }: Shared & { onEdit: (r: WorkRecord) => void }) {
-  const [type, setType] = useState('all'); const [area, setArea] = useState('all'); const [date, setDate] = useState('');
+const historyTypes = [
+  { id: 'all', label: 'すべて' },
+  { id: 'refill', label: '補充' },
+  { id: 'pickup', label: '取出' },
+  { id: 'adjustment', label: '棚卸' },
+] as const;
+
+export function HistoryView({ summary, settings, onEdit, onDelete }: Shared & { onEdit: (r: WorkRecord) => void; onDelete: (r: WorkRecord) => void }) {
+  const [selection, setSelection] = useState<{ index: number; direction?: 'forward' | 'backward' }>({ index: 0 });
+  const [area, setArea] = useState('all');
+  const [date, setDate] = useState('');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersId = useId();
+  const type = historyTypes[selection.index].id;
+  const filtered = !!date || area !== 'all';
   const records = useMemo(() => summary.records.filter(r => (type === 'all' || r.type === type) && (area === 'all' || r.area === area) && (!date || r.date === date)).slice().reverse(), [summary.records, type, area, date]);
-  return <section className="panel"><div className="section-heading"><History size={22}/><h2>すべての記録</h2><span className="pill">{records.length}件</span></div><div className="segmented history-types">{[['all', 'すべて'], ['refill', '補充'], ['pickup', '取出'], ['adjustment', '棚卸']].map(([id, text]) => <button key={id} className={`${id === type ? 'selected' : ''} ${id}`} aria-pressed={id === type} onClick={() => setType(id)}>{text}</button>)}</div><div className="field-grid history-filters"><label className="field">日付で絞り込み<input type="date" value={date} onChange={e => setDate(e.target.value)}/></label><label className="field">地域で絞り込み<select value={area} onChange={e => setArea(e.target.value)}><option value="all">すべての地域</option>{AREAS.map(a => <option value={a} key={a}>{settings.regionNames[a]}</option>)}</select></label></div>{(date || area !== 'all' || type !== 'all') && <button className="text-button" onClick={() => { setDate(''); setArea('all'); setType('all'); }}>絞り込みを解除</button>}<p className="field-hint">記録をタップすると編集・削除できます。</p><RecordList records={records} settings={settings} onEdit={onEdit}/></section>;
+
+  function selectType(index: number) {
+    setSelection(current => index === current.index ? current : {
+      index,
+      direction: index > current.index ? 'forward' : 'backward',
+    });
+  }
+
+  function clearFilters() {
+    setDate('');
+    setArea('all');
+    selectType(0);
+  }
+
+  return <section className="panel">
+    <div className="section-heading"><History size={22}/><h2>すべての記録</h2><span className="pill">{records.length}件</span></div>
+    <div className={styles.historyControls}>
+      <SegmentedControl label="記録の種類" options={historyTypes} selectedIndex={selection.index} onSelect={selectType} className={`history-types ${styles.historySegments}`}/>
+      <button
+        type="button"
+        className={`icon-button ${styles.filterToggle}`}
+        aria-label="日付・地域で絞り込み"
+        aria-expanded={filtersOpen}
+        aria-controls={filtersId}
+        data-filtered={filtered}
+        onClick={() => setFiltersOpen(open => !open)}
+      ><Search size={20} aria-hidden="true"/></button>
+    </div>
+    <div id={filtersId} className={styles.filterDisclosure} data-open={filtersOpen} inert={!filtersOpen}>
+      <div>
+        <div className="field-grid history-filters">
+          <label className="field">日付で絞り込み<input type="date" value={date} onChange={event => setDate(event.target.value)}/></label>
+          <label className="field">地域で絞り込み<select value={area} onChange={event => setArea(event.target.value)}>
+            <option value="all">すべての地域</option>
+            {AREAS.map(id => <option value={id} key={id}>{settings.regionNames[id]}</option>)}
+          </select></label>
+        </div>
+      </div>
+    </div>
+    {(filtered || type !== 'all') && <button type="button" className="text-button" onClick={clearFilters}>絞り込みを解除</button>}
+    <p className="field-hint">記録をタップすると編集・削除できます。左にスワイプして削除を表示できます。</p>
+    <div key={selection.index} className={selection.direction ? styles[selection.direction] : undefined} data-segment-direction={selection.direction}>
+      <RecordList records={records} settings={settings} onEdit={onEdit} onDelete={onDelete}/>
+    </div>
+  </section>;
 }
 

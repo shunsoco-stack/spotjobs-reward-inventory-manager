@@ -1,0 +1,81 @@
+.row {
+  --swipe-action-width: 76px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  overflow: clip;
+}
+
+.row:not(:last-child) {
+  border-bottom: 1px solid var(--line);
+}
+
+.front {
+  position: relative;
+  z-index: 1;
+  background: var(--surface);
+  touch-action: pan-y pinch-zoom;
+  transform: translateX(0);
+  transition: transform var(--motion-standard) var(--motion-ease-out);
+}
+
+.row[data-swipe-open='true'] .front {
+  transform: translateX(calc(var(--swipe-action-width) * -1));
+}
+
+.row .front[data-dragging] {
+  transform: translateX(var(--swipe-drag-offset));
+  transition: none;
+}
+
+.row button:focus-visible {
+  outline-offset: -3px;
+}
+
+.deleteButton {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: .3rem;
+  width: var(--swipe-action-width);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-weight: 700;
+  visibility: hidden;
+  transition: visibility 0s var(--motion-standard);
+  pointer-events: none;
+}
+
+.row[data-swipe-open='true'] .deleteButton,
+.row:has(.front[data-dragging]) .deleteButton {
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.row[data-swipe-open='true'] .deleteButton {
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .front {
+    transition: none;
+  }
+
+  .deleteButton {
+    transition: none;
+  }
+
+  .row:not([data-swipe-open='true']):has(.front[data-dragging]) .deleteButton {
+    visibility: hidden;
+  }
+
+  .row:not([data-swipe-open='true']) .front[data-dragging] {
+    transform: none;
+  }
+
+  .row[data-swipe-open='true'] .front[data-dragging] {
+    transform: translateX(calc(var(--swipe-action-width) * -1));
+  }
+}

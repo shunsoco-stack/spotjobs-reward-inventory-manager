@@ -1,4 +1,4 @@
-import { test, expect, boot, chooseFile, closeNotice, downloadText, homeTotals, inventoryView, jstDate, navigate, noHorizontalOverflow, pickup, refill, seedReferenceThroughUI, simulatorView } from './helpers';
+import { test, expect, boot, chooseFile, closeNotice, confirmUndo, downloadText, homeTotals, inventoryView, jstDate, navigate, noHorizontalOverflow, pickup, refill, seedReferenceThroughUI, simulatorView } from './helpers';
 
 test('fresh dashboard, explicit demo separation, and responsive screens', async ({ page }) => {
   await boot(page);
@@ -25,6 +25,7 @@ test('fresh dashboard, explicit demo separation, and responsive screens', async 
     await noHorizontalOverflow(page);
     await page.getByLabel('作業日', { exact: false }).fill('');
     await expect(page.getByRole('button', { name: /本を補充として保存$/ })).toBeDisabled();
+    await page.getByRole('dialog', { name: '補充入力', exact: true }).getByRole('button', { name: '閉じる', exact: true }).click();
     await navigate(page, 'ホーム');
     await inventoryView(page);
     await expect(page.getByRole('button', { name: '現在庫を編集', exact: true })).toBeVisible();
@@ -121,9 +122,11 @@ test('reference rewards, simulator, editing, delete undo, stocktake, snapshots a
     await page.locator('.record-row').filter({ hasText: '補充' }).first().click();
     editor = page.getByRole('dialog', { name: '記録を編集', exact: true });
     await editor.getByRole('button', { name: 'この記録を削除', exact: true }).click();
-    await editor.getByRole('button', { name: '削除する', exact: true }).click();
+    const deletion = page.getByRole('dialog', { name: '記録を削除しますか？', exact: true });
+    await expect(deletion).toContainText('在庫・報酬は再計算されます。');
+    await deletion.getByRole('button', { name: '削除する', exact: true }).click();
     await expect(page.locator('.record-row')).toHaveCount(1);
-    await page.getByRole('button', { name: '元に戻す', exact: true }).click();
+    await confirmUndo(page);
     await expect(page.locator('.record-row')).toHaveCount(2);
     await homeTotals(page, 3750, 10);
     await navigate(page, '履歴');
@@ -183,7 +186,7 @@ test('reference rewards, simulator, editing, delete undo, stocktake, snapshots a
     await expect(page.locator('.stocktake-list button').first()).toContainText('差異 -2本');
     await navigate(page, 'ホーム');
     await expect(page.locator('.hero-amount .kinetic-readable')).toHaveText('4,050円');
-    await page.getByRole('button', { name: '元に戻す', exact: true }).click();
+    await confirmUndo(page);
     await inventoryView(page);
     await expect(page.locator('.inventory-count')).toHaveText('4本');
     await expect(page.locator('.stocktake-list button')).toHaveCount(1);

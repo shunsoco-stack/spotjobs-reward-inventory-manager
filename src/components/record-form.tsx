@@ -18,6 +18,7 @@ interface Props {
 export default function RecordForm({ data, today, type, record, adjustmentMode = 'stocktake', initialQuantity, onSave }: Props) {
   const inventoryEdit = type === 'adjustment' && adjustmentMode === 'inventory-edit' && !record;
   const areaGuideId = useId();
+  const stockConfirmDescriptionId = useId();
   const [quantity, setQuantity] = useState(String(record?.quantity ?? (inventoryEdit ? Math.max(0, Math.trunc(initialQuantity ?? 0)) : type === 'adjustment' ? '' : 1)));
   const [date, setDate] = useState(record?.date ?? today);
   const [area, setArea] = useState(record?.area ?? data.lastArea ?? data.settings.defaultArea);
@@ -97,6 +98,13 @@ export default function RecordForm({ data, today, type, record, adjustmentMode =
     {valid && own && <div className="entry-estimate"><div><span>{type === 'refill' ? 'この登録による週間報酬の増分' : '登録後の在庫'}</span><strong>{type === 'refill' ? `＋¥${money(preview.total - before.total)}` : `${money(own.stockAfter)} 本`}</strong></div>{type === 'refill' && <small>早期対象 {own.earlyCount}本 · 到達ボーナス ＋{preview.countRate}円/本</small>}{own.errors.map((message, i) => <p className="warning-text" key={i}>{message}</p>)}</div>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <button disabled={busy || !valid || !inventoryChanged} type="submit" className={`button button-primary save-record ${type}`}><Check size={21}/>{busy ? '保存中…' : record ? '変更を保存' : inventoryEdit ? inventoryChanged ? `現在庫を${valid ? count : '—'}本に変更` : `現在庫は${valid ? count : '—'}本です` : `${valid ? count : '—'}本を${typeLabel(type)}として保存`}</button>
-    {applyConfirm && <Sheet title={inventoryEdit ? '現在庫を変更しますか？' : '棚卸数を在庫に反映しますか？'} onClose={() => setApplyConfirm(false)}><p>在庫を <strong>{money(count - (own?.discrepancy ?? 0))}本 → {money(count)}本</strong> に修正します。</p><p className="muted">差異 {(own?.discrepancy ?? 0) > 0 ? '+' : ''}{own?.discrepancy ?? 0}本は履歴に残ります。補充・取出・報酬は変わりません。</p><div className="dialog-actions"><button type="button" className="button button-secondary" onClick={() => setApplyConfirm(false)}>戻る</button><button type="button" className="button button-primary adjustment" disabled={busy} onClick={() => { setApplyConfirm(false); void save(true); }}>{inventoryEdit ? '確認して変更する' : '確認して反映する'}</button></div></Sheet>}
+    {applyConfirm && <Sheet presentation="center" title={inventoryEdit ? '現在庫を変更しますか？' : '棚卸数を在庫に反映しますか？'} descriptionId={stockConfirmDescriptionId} onClose={() => setApplyConfirm(false)}>
+      <p id={stockConfirmDescriptionId}>在庫を <strong>{money(count - (own?.discrepancy ?? 0))}本 → {money(count)}本</strong> に修正します。</p>
+      <p className="muted">差異 {(own?.discrepancy ?? 0) > 0 ? '+' : ''}{own?.discrepancy ?? 0}本は履歴に残ります。補充・取出・報酬は変わりません。</p>
+      <div className="dialog-actions">
+        <button type="button" className="button button-secondary" onClick={() => setApplyConfirm(false)}>戻る</button>
+        <button type="button" className="button button-primary adjustment" disabled={busy} onClick={() => { setApplyConfirm(false); void save(true); }}>{inventoryEdit ? '確認して変更する' : '確認して反映する'}</button>
+      </div>
+    </Sheet>}
   </form>;
 }

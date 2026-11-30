@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { addDays, type Area } from '@/lib/core';
+import './transition-sheets.css';
 
 export const AREAS: Area[] = ['A', 'B', 'C', 'D', 'omitted'];
 export const money = (n: number) => new Intl.NumberFormat('ja-JP').format(n);
@@ -27,17 +28,41 @@ export function newRecordId() {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
 }
-export function Sheet({ title, children, onClose, wide = false }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
+interface SheetProps {
+  title: string;
+  children: ReactNode;
+  onClose: () => void;
+  wide?: boolean;
+  presentation?: 'bottom' | 'center';
+  descriptionId?: string;
+}
+
+export function Sheet({ title, children, onClose, wide = false, presentation, descriptionId }: SheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden'; dialog?.showModal();
-    return () => { dialog?.close(); document.body.style.overflow = overflow; };
+    dialog?.showModal();
+    return () => { dialog?.close(); };
   }, []);
-  return <dialog ref={ref} className={`sheet ${wide ? 'wide' : ''}`} aria-labelledby={id} onCancel={event => { event.preventDefault(); onClose(); }}>
-    <div className="sheet-handle"/><header className="sheet-header"><h2 id={id}>{title}</h2><button className="icon-button" onClick={onClose} aria-label="閉じる"><X size={22}/></button></header>
+  return <dialog
+    ref={ref}
+    className={wide ? 'sheet wide' : 'sheet'}
+    data-sheet-presentation={presentation}
+    data-lock-scroll=""
+    aria-labelledby={id}
+    aria-describedby={descriptionId}
+    onCancel={event => {
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }}
+  >
+    {presentation !== 'center' && <div className="sheet-handle" aria-hidden="true"/>}
+    <header className="sheet-header">
+      <h2 id={id}>{title}</h2>
+      <button type="button" className="icon-button" onClick={onClose} aria-label="閉じる"><X size={22}/></button>
+    </header>
     <div className="sheet-body">{children}</div>
   </dialog>;
 }

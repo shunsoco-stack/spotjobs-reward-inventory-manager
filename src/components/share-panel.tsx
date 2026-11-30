@@ -4,24 +4,28 @@ import { useMemo, useState } from 'react';
 import { ExternalLink, Share2, ShieldCheck, WifiOff } from 'lucide-react';
 import type { Calculation } from '@/lib/core';
 import { isNativeRuntime, openExternalUrl } from '@/lib/native-runtime';
-import { buildPerformanceShareText, CANONICAL_APP_URL, createXShareUrl, type PerformanceShareScope } from '@/lib/share';
+import { buildPerformanceShareText, CANONICAL_APP_URL, createXShareUrl } from '@/lib/share';
+import { SegmentedControl } from './segmented-control';
+import styles from './view-controls.module.css';
+
+const sharePeriods = [{ id: 'today', label: '今日' }, { id: 'week', label: '1週間' }] as const;
 
 export default function SharePanel({ todaySummary, weekSummary, today, demo, online }: { todaySummary: Calculation; weekSummary: Calculation; today: string; demo: boolean; online: boolean }) {
-  const [scope, setScope] = useState<PerformanceShareScope>('today');
+  const [selection, setSelection] = useState<{ index: number; direction?: 'forward' | 'backward' }>({ index: 0 });
   const [shareError, setShareError] = useState('');
+  const scope = sharePeriods[selection.index].id;
   const summary = scope === 'today' ? todaySummary : weekSummary;
   const text = useMemo(() => buildPerformanceShareText({ scope, summary, today, demo }), [scope, summary, today, demo]);
   const shareUrl = useMemo(() => createXShareUrl(text), [text]);
 
   return <div className="share-panel">
-    <div className="segmented share-period" role="group" aria-label="共有する期間">
-      <button type="button" className={scope === 'today' ? 'selected' : ''} aria-pressed={scope === 'today'} onClick={() => setScope('today')}>今日</button>
-      <button type="button" className={scope === 'week' ? 'selected' : ''} aria-pressed={scope === 'week'} onClick={() => setScope('week')}>1週間</button>
-    </div>
+    <SegmentedControl label="共有する期間" options={sharePeriods} selectedIndex={selection.index} onSelect={index => {
+      setSelection(current => index === current.index ? current : { index, direction: index ? 'forward' : 'backward' });
+    }} className="share-period"/>
 
     <div className="share-preview" aria-live="polite" aria-atomic="true">
       <span>投稿内容のプレビュー</span>
-      <p data-testid="share-preview">{text}{'\n'}{CANONICAL_APP_URL}</p>
+      <p key={scope} className={selection.direction ? styles[selection.direction] : undefined} data-segment-direction={selection.direction} data-testid="share-preview">{text}{'\n'}{CANONICAL_APP_URL}</p>
     </div>
 
     <div className="share-privacy">

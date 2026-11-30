@@ -40,10 +40,11 @@ test('kinetic typography animates titles and exact dashboard values once', async
   expect(titleFirst.firstTransform).toContain('rotateX(-62deg)');
   expect(titleLast.delay - titleFirst.delay).toBeGreaterThanOrEqual(80);
 
-  await navigate(page, '補充');
-  await navigate(page, '取出');
-  await expect(page.getByRole('heading', { name: '取出入力', exact: true })).toHaveCount(1);
-  await expect(page.locator('.page-heading h1 .kinetic-glyph')).toHaveCount(Array.from('取出入力').length);
+  await navigate(page, '設定');
+  await navigate(page, '履歴');
+  await expect(page.getByRole('heading', { name: '履歴', exact: true, level: 1 })).toHaveCount(1);
+  await expect(title.locator('.kinetic-glyph')).toHaveCount(Array.from('履歴').length);
+  await navigate(page, 'ホーム');
 
   await seedReferenceThroughUI(page);
 
@@ -76,7 +77,10 @@ test('kinetic typography animates titles and exact dashboard values once', async
   expect(heroBox).not.toBeNull();
   expect(heroBox!.x + heroBox!.width).toBeLessThanOrEqual(321);
   await page.locator('.quick-actions').getByRole('button', { name: /補充を記録/ }).click();
-  await expect(page.getByRole('heading', { name: '補充入力', exact: true })).toBeVisible();
+  const refill = page.getByRole('dialog', { name: '補充入力', exact: true });
+  await expect(refill.getByRole('heading', { name: '補充入力', exact: true })).toBeVisible();
+  await refill.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'ホーム', exact: true, level: 1 })).toBeVisible();
 });
 
 test('reduced motion keeps kinetic text complete, readable, and static', async ({ page }) => {

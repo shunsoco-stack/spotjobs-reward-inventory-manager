@@ -98,6 +98,9 @@ input[type="checkbox"] { accent-color: var(--green); }
 .view-motion-stage { animation: view-enter var(--motion-view) var(--motion-ease-out) both; transform-origin: 50% 0; }
 .view-motion-stage > .page-heading { animation: content-enter 320ms 30ms var(--motion-ease-out) both; }
 .view-motion-stage > :not(.page-heading) { animation: content-enter 380ms 80ms var(--motion-ease-out) both; }
+.view-motion-stage[data-direction] { animation: view-push 280ms var(--motion-ease-out) backwards; --view-offset: clamp(56px, 18vw, 150px); }
+.view-motion-stage[data-direction="back"] { --view-offset: clamp(-150px, -18vw, -56px); }
+.view-motion-stage[data-direction] > * { animation: none; }
 .view-motion-stage[data-view="home"] .home-grid > * { animation: card-enter var(--motion-emphasis) var(--motion-ease-out) both; }
 .view-motion-stage[data-view="home"] .home-grid > :nth-child(2) { animation-delay: 45ms; }
 .view-motion-stage[data-view="home"] .home-grid > :nth-child(3) { animation-delay: 90ms; }
@@ -110,6 +113,10 @@ input[type="checkbox"] { accent-color: var(--green); }
 @keyframes view-enter {
   from { opacity: .15; transform: translateY(22px) scale(.985); }
   to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes view-push {
+  from { opacity: .6; transform: translateX(var(--view-offset)); }
+  to { opacity: 1; transform: translateX(0); }
 }
 @keyframes content-enter {
   from { opacity: .12; transform: translateY(16px); }

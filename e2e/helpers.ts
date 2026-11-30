@@ -38,11 +38,17 @@ export async function closeNotice(page: Page) {
   if (await close.isVisible()) await close.click();
 }
 
+export async function confirmUndo(page: Page) {
+  await page.getByRole('button', { name: '元に戻す', exact: true }).click();
+  const confirmation = page.getByRole('dialog', { name: '操作を元に戻しますか？', exact: true });
+  await confirmation.getByRole('button', { name: '元に戻す', exact: true }).click();
+}
+
 export async function pickup(page: Page, quantity: number) {
   await navigate(page, '取出');
   await page.getByRole('textbox', { name: '本数', exact: true }).fill(String(quantity));
   await page.getByRole('button', { name: `${quantity}本を取出として保存`, exact: true }).click();
-  await expect(page.getByRole('status')).toContainText(`${quantity}本を取出として登録しました`);
+  await expect(page.locator('.toast')).toContainText(`${quantity}本を取出として登録しました`);
   await closeNotice(page);
 }
 
@@ -52,7 +58,7 @@ export async function refill(page: Page, quantity: number, early: 'すべて対�
   await page.locator('.area-options').getByRole('button', { name: new RegExp(`^${area}\\s*\\d+円$`) }).click();
   await page.getByRole('button', { name: early, exact: true }).click();
   await page.getByRole('button', { name: `${quantity}本を補充として保存`, exact: true }).click();
-  await expect(page.getByRole('status')).toContainText(`${quantity}本を補充として登録しました`);
+  await expect(page.locator('.toast')).toContainText(`${quantity}本を補充として登録しました`);
   await closeNotice(page);
 }
 

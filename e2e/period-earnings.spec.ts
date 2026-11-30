@@ -67,7 +67,7 @@ test('past monthly earnings can be browsed without changing the weekly dashboard
   await page.locator('input[type="date"]').fill(previousDate);
   await page.getByRole('textbox', { name: '本数', exact: true }).fill('20');
   await page.getByRole('button', { name: '20本を取出として保存', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('20本を取出として登録しました');
+  await expect(page.locator('.toast')).toContainText('20本を取出として登録しました');
   await closeNotice(page);
 
   await navigate(page, '補充');
@@ -76,7 +76,7 @@ test('past monthly earnings can be browsed without changing the weekly dashboard
   await page.locator('.area-options').getByRole('button', { name: /^A\s*55円$/ }).click();
   await page.getByRole('button', { name: '対象外', exact: true }).click();
   await page.getByRole('button', { name: '20本を補充として保存', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('20本を補充として登録しました');
+  await expect(page.locator('.toast')).toContainText('20本を補充として登録しました');
   await closeNotice(page);
   await seedReferenceThroughUI(page);
 

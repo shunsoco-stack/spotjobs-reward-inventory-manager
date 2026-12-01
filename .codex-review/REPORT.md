@@ -41,4 +41,8 @@ Chromium と WebKit のモバイルエミュレーションで、390 × 844 CSS 
 
 ## PR とレビュー
 
-PR、対象コミット、Vercel プレビュー、Codex 自動レビューの結果は確認後に記入します。
+- [PR #14](https://github.com/shunsoco-stack/spotjobs-reward-inventory-manager/pull/14) を `main` 向けに作成しました。プレビューのみの未マージ PR です。
+- 最終修正コミットは `259e2a61317aa3f3cf3ab30d82c60e42dafbb153` です。
+- Vercel Preview は Ready で、認証付きのリクエストでワークストックのホームを確認しました。[プレビューを開く](https://spotjobs-reward-inventory-manager-cwxofwde6.vercel.app/)
+- Codex コードレビューは 15:12 JST、セキュリティレビューは 15:13 JST に完了し、対象コミットへの修正指摘はありませんでした。[Codex Review Summary](https://github.com/shunsoco-stack/spotjobs-reward-inventory-manager/pull/14#issuecomment-7302575627)
+- 修正コミットの GitHub Quality checks は成功しました。[実行結果](https://github.com/shunsoco-stack/spotjobs-reward-inventory-manager/actions/runs/46588411615)

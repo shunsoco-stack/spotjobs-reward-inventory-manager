@@ -217,6 +217,7 @@ input[type="checkbox"] { accent-color: var(--green); }
 .app-shell, .main-shell { min-width: 0; min-height: 100dvh; }
 .app-shell { overflow-x: hidden; overflow-x: clip; }
 .main-shell { transform-origin: 50% 0; transition: transform var(--motion-emphasis) var(--motion-ease-out); }
+body:has(.sheet[open]) { overflow: hidden; }
 body:has(.sheet[open]) .main-shell { transform: scale(.985); }
 .desktop-sidebar, .desktop-header { display: none; }
 .kinetic-glyphs { min-width: 0; max-width: 100%; font-optical-sizing: auto; }
@@ -401,9 +402,11 @@ progress::-moz-progress-bar { background: var(--green); border-radius: 20px; }
 .weekly-mini .section-heading { justify-content: space-between; gap: .5rem; }
 .weekly-mini .section-heading h2 { font-size: .8125rem; }
 .week-picker { display: inline-flex; align-items: center; min-width: 0; gap: 0; }
-.week-picker .icon-button { width: 33px; height: 44px; border-radius: 9px; }
+.week-picker .icon-button { border-radius: 9px; }
 .week-label { display: flex; flex-direction: column; justify-content: center; min-height: 44px; font-size: .6875rem; font-weight: 650; padding: 0 .1rem; line-height: 1.5; white-space: nowrap; }
 .week-label span { font-size: .5625rem; color: var(--muted); font-weight: 400; }
+.week-label[aria-disabled="true"] { cursor: default; }
+button.week-label[aria-disabled="true"]:active { transform: none; }
 .week-chart { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .375rem; align-items: end; padding: .25rem 0 .5rem; }
 .week-chart > div { min-width: 0; display: flex; flex-direction: column; align-items: center; padding: .6rem .15rem; border-radius: 9px; }
 .week-chart > div.today { background: var(--refill-soft); }
@@ -723,8 +726,7 @@ fieldset.settings-section > div.settings-section > .button-secondary { justify-s
 .history-types button.selected.pickup { color: var(--pickup); background: var(--pickup-soft); }
 .record-row.refill .record-description > strong { color: var(--refill); }
 .record-row.pickup .record-description > strong { color: var(--pickup); }
-body:has(.sheet[open]) { overflow: hidden; }
-.sheet { position: fixed; inset: auto 0 0; margin: 0; width: 100%; max-width: none; max-height: calc(100dvh - 24px); border: 1px solid var(--line); border-bottom: 0; border-radius: 24px 24px 0 0; padding: 0; color: var(--text); background: var(--surface); box-shadow: 0 -12px 60px rgb(0 0 0 / 16%); overflow: auto; overscroll-behavior: contain; }
+.sheet { position: fixed; inset: auto 0 0; margin: 0; width: 100%; max-width: none; max-height: calc(100dvh - 24px); border: 1px solid var(--line); border-bottom: 0; border-radius: 24px 24px 0 0; padding: 0; color: var(--text); background: var(--surface); box-shadow: 0 -12px 60px rgb(0 0 0 / 16%); overflow: auto; overscroll-behavior: contain; scroll-padding-top: 4rem; }
 .sheet[open] { animation: sheet-enter var(--motion-emphasis) var(--motion-ease-out) both; }
 .sheet::backdrop { background: rgb(9 23 18 / 48%); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
 .sheet[open]::backdrop { animation: backdrop-enter var(--motion-standard) ease-out both; }
@@ -885,7 +887,6 @@ html[data-theme="dark"] .x-share-button { background: #f5f5f5; color: #0f1419; }
   .inventory-preview .section-heading h2 { font-size: .9375rem; }
   .inventory-message strong { font-size: .875rem; }
   .weekly-mini .section-heading h2 { font-size: .9375rem; }
-  .week-picker .icon-button { width: 40px; }
   .week-label { font-size: .75rem; }
   .week-label span { font-size: .625rem; }
   .sheet { inset: 0; margin: auto; width: min(540px, calc(100vw - 48px)); max-height: calc(100dvh - 64px); border: 1px solid var(--line); border-radius: 24px; box-shadow: 0 20px 100px rgb(0 0 0 / 24%); }
@@ -1059,9 +1060,12 @@ html[data-theme="dark"] .x-share-button { background: #f5f5f5; color: #0f1419; }
   .area-options button.selected { padding: calc(.5rem - 1px) calc(.2rem - 1px); }
   .area-options button strong { font-size: .75rem; line-height: 1.4; }
   .area-options button span { font-size: .625rem; line-height: 1.4; }
+  /* A transformed ancestor would anchor the fixed save button to the form. */
   .view-motion-stage:is([data-view="refill"], [data-view="pickup"]),
   .view-motion-stage > .entry-layout { animation-name: entry-fade-in; }
-  .entry-panel { padding-bottom: 6.5rem; }
+  body:has(.sheet[open]) .main-shell:has(.entry-panel) { transform: none; }
+  html:has(.entry-panel) { scroll-padding-bottom: calc(9.25rem + env(safe-area-inset-bottom)); }
+  main:has(.entry-panel) { padding-bottom: calc(9.25rem + env(safe-area-inset-bottom)); }
   .entry-panel .save-record { position: fixed; z-index: 19; left: calc(1rem + env(safe-area-inset-left)); right: calc(1rem + env(safe-area-inset-right)); bottom: calc(5.15rem + env(safe-area-inset-bottom)); width: auto; min-height: 54px; box-shadow: 0 7px 26px rgb(15 50 36 / 20%); }
   .app-shell:has(.entry-panel) .toast { bottom: calc(9.25rem + env(safe-area-inset-bottom)); }
 }

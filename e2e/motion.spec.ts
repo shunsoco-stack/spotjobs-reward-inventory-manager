@@ -69,10 +69,10 @@ test('UI motion gives immediate feedback without blocking navigation or sheets',
   const sheetProfile = await motionProfile(page, '.sheet[open]', sheetAnimationName);
   expect(sheetProfile.duration).toBeGreaterThanOrEqual(400);
   expect(sheetProfile.firstTransform).toContain(await page.evaluate(() => window.innerWidth < 600 ? '72px' : '28px'));
-  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('hidden');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflowY)).toBe('hidden');
   await dialog.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('visible');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflowY)).toBe('visible');
 
   await simulatorView(page);
   const simulatorInput = page.locator('.simulator-number input');
@@ -127,7 +127,7 @@ test('reduced motion removes transitions while every action remains usable', asy
   expect(sheetMotion.animationDuration).toBe('0s');
   await dialog.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('visible');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflowY)).toBe('visible');
 
   await simulatorView(page);
   await page.locator('.simulator-input .quick-amounts').getByRole('button', { name: '+20', exact: true }).click();
@@ -148,7 +148,9 @@ test('390px entry keeps the save button above navigation while scrolling', async
   await page.setViewportSize({ width: 390, height: 844 });
   await boot(page);
   await navigate(page, '補充');
-  await expect(page.getByRole('heading', { name: '補充入力', exact: true })).toBeFocused();
+  const headingGroup = page.getByRole('group', { name: '補充入力', exact: true });
+  await expect(headingGroup).toBeFocused();
+  await expect(headingGroup.getByRole('heading', { level: 1, name: '補充入力', exact: true })).toBeVisible();
   const save = page.locator('.entry-panel .save-record');
   const nav = page.getByRole('navigation', { name: 'モバイルナビゲーション' });
   const position = async () => {
@@ -182,10 +184,10 @@ test('closing or saving nested stocktake sheets restores focus and background sc
   await expect(confirmation).toBeVisible();
   await confirmation.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(save).toBeFocused();
-  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('hidden');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflowY)).toBe('hidden');
   await save.press('Enter');
   await confirmation.getByRole('button', { name: '確認して反映する', exact: true }).click();
   await expect(editor).not.toBeVisible();
   await expect(open).toBeFocused();
-  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('visible');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflowY)).toBe('visible');
 });

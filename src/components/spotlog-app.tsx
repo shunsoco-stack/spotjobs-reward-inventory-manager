@@ -53,7 +53,7 @@ export default function SpotlogApp() {
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const csvRef = useRef<HTMLInputElement>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
+  const viewHeading = useRef<HTMLDivElement>(null);
   const previousView = useRef(view);
   const channel = useRef<BroadcastChannel | null>(null);
   const savingRef = useRef(false);
@@ -81,7 +81,7 @@ export default function SpotlogApp() {
   useLayoutEffect(() => {
     if (previousView.current === view) return;
     previousView.current = view;
-    headingRef.current?.focus({ preventScroll: true });
+    viewHeading.current?.focus({ preventScroll: true });
   }, [view]);
 
   useEffect(() => {
@@ -183,7 +183,13 @@ export default function SpotlogApp() {
         {demo && <div className="demo-banner"><div><strong>デモデータでお試し中</strong><span>自分の記録には影響しません</span></div><button onClick={() => switchDemo(false)}>終了<X size={17}/></button></div>}
         {storageError && <div className="warning" role="alert"><div><strong>保存データを開けませんでした</strong><p>{storageError}</p><button className="text-button" onClick={() => changeView('settings')}>設定からバックアップを復元</button></div></div>}
         <div key={view} className="view-motion-stage" data-view={view}>
-        <div className="page-heading"><div>{['inventory', 'weekly', 'simulator'].includes(view) && <button className="text-button back-link" onClick={() => changeView('home')}><ArrowLeft size={17}/>ホーム</button>}<h1 ref={headingRef} tabIndex={-1}><span className="kinetic-readable">{titles[view]}</span><KineticGlyphs text={titles[view]} startDelay={35} step={42}/></h1></div><span>{dateLabel(today)}</span></div>
+        <div className="page-heading" ref={viewHeading} tabIndex={-1} role="group" aria-labelledby="view-title">
+          <div>
+            {['inventory', 'weekly', 'simulator'].includes(view) && <button className="text-button back-link" onClick={() => changeView('home')}><ArrowLeft size={17}/>ホーム</button>}
+            <h1 id="view-title"><span className="kinetic-readable">{titles[view]}</span><KineticGlyphs text={titles[view]} startDelay={35} step={42}/></h1>
+          </div>
+          <span>{dateLabel(today)}</span>
+        </div>
         {view === 'home' && <>
           {syncApi.renderHomeAction(() => changeView('settings'))}
           <HomeView summary={summary} settings={data.settings} today={today} week={week} currentWeek={currentWeek} onWeek={changeWeek} onView={changeView} onInventoryEdit={() => setInventoryEditing(true)} onShare={() => setShareOpen(true)} onDemo={() => switchDemo(true)} empty={!data.records.length} welcomeCta={syncApi.homeWelcomeCta}/><div className="home-tools"><button onClick={() => changeView('inventory')}><ScanLine size={21}/>在庫・棚卸<ChevronRight size={18}/></button><button onClick={() => changeView('simulator')}><TrendingUp size={21}/>報酬シミュレーター<ChevronRight size={18}/></button><button className="screenshot-home-action" onClick={() => setScreenshotImport(true)}><ImagePlus size={21}/>スクショから取り込む<ChevronRight size={18}/></button></div></>}

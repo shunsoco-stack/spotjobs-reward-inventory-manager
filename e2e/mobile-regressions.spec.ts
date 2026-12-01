@@ -96,7 +96,7 @@ test('simulator shows the quantity used in its result after leaving the input', 
     await quantity.fill(input);
     await quantity.blur();
     await expect(quantity).toHaveValue(normalized);
-    await expect(result.getByText(`${normalized}本`, { exact: true })).toBeVisible();
+    await expect(result.getByText(`${Number(normalized).toLocaleString('ja-JP')}本`, { exact: true })).toBeVisible();
   }
   await noHorizontalOverflow(page);
 });

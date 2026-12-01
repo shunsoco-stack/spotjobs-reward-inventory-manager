@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculate, defaultSettings, type WorkRecord } from "./core";
+import { calculate, createRewardSnapshot, defaultSettings, type WorkRecord } from "./core";
 import { buildPerformanceShareText, CANONICAL_APP_URL, createXShareUrl, X_WEB_INTENT_URL } from "./share";
 
 const weekStart = "2026-09-14";
@@ -58,6 +58,30 @@ describe("performance sharing", () => {
     expect(text).toContain("【デモ】今日のワークストック成績");
     expect(text).toContain("補充 0本・取出 0本");
     expect(text).toContain("見込み報酬 0円");
+  });
+
+  it("totals the calendar day across overlapping frozen weeks while preserving its actual record prices", () => {
+    const date = "2026-09-20";
+    const sundaySettings = { ...defaultSettings, weekStartsOn: 0 as const };
+    const refills: WorkRecord[] = [
+      { id: "first", type: "refill", date, quantity: 5, area: "A", earlyMode: "manual", manualEarly: 3,
+        createdAt: `${date}T09:00:00+09:00`, snapshot: createRewardSnapshot(date, "A", defaultSettings, []) },
+      { id: "second", type: "refill", date, quantity: 3, area: "A", earlyMode: "manual", manualEarly: 1,
+        createdAt: `${date}T10:00:00+09:00`, snapshot: createRewardSnapshot(date, "A", sundaySettings, []) },
+    ];
+    const selected = calculate([{ ...records[0], date }, ...refills], sundaySettings, weekStart, date);
+
+    const text = buildPerformanceShareText({ scope: "today", summary: selected, today: date });
+    expect(text).toContain("補充 8本・取出 60本");
+    expect(text).toContain("早期補充 4本");
+    expect(text).toContain("見込み報酬 480円");
+    expect(buildPerformanceShareText({ scope: "week", summary: selected, today: date })).toContain("補充 5本・取出 60本");
+  });
+
+  it("shows both years for a week across New Year", () => {
+    const today = "2027-01-03";
+    const summary = calculate([], defaultSettings, "2026-12-28", today);
+    expect(buildPerformanceShareText({ scope: "week", summary, today })).toContain("2026/12/28〜2027/1/3");
   });
 
   it("creates an encoded X Web Intent with the canonical app URL", () => {

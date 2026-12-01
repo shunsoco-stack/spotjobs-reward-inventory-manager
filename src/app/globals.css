@@ -111,13 +111,13 @@ input[type="checkbox"] { accent-color: var(--green); }
   from { opacity: .15; transform: translateY(22px) scale(.985); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
-@keyframes entry-view-enter {
-  from { opacity: .15; }
-  to { opacity: 1; }
-}
 @keyframes content-enter {
   from { opacity: .12; transform: translateY(16px); }
   to { opacity: 1; transform: translateY(0); }
+}
+@keyframes entry-fade-in {
+  from { opacity: .15; }
+  to { opacity: 1; }
 }
 @keyframes card-enter {
   from { opacity: .08; transform: translateY(24px) scale(.965); }
@@ -797,6 +797,8 @@ html[data-theme="dark"] .x-share-button { background: #f5f5f5; color: #0f1419; }
 .screenshot-import .notice > strong { display: block; margin-bottom: .375rem; }
 @media (max-width: 480px) { .candidate-datetime { grid-template-columns: minmax(0, 1fr); } }
 .csv-import > .field-hint { margin-top: -.6rem; }
+.csv-import .field select { min-width: 0; text-overflow: ellipsis; }
+.csv-import .warning > div { min-width: 0; }
 .import-preview-list { max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
 .import-preview-list:empty { display: none; }
 .import-preview-list > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .75rem; padding: .8rem .875rem; border-bottom: 1px solid var(--line); font-size: .8125rem; }
@@ -1059,8 +1061,8 @@ html[data-theme="dark"] .x-share-button { background: #f5f5f5; color: #0f1419; }
   .area-options button strong { font-size: .75rem; line-height: 1.4; }
   .area-options button span { font-size: .625rem; line-height: 1.4; }
   /* A transformed ancestor would anchor the fixed save button to the form. */
-  .view-motion-stage:is([data-view="refill"], [data-view="pickup"]) { animation-name: entry-view-enter; }
-  .view-motion-stage > .entry-layout { animation: none; }
+  .view-motion-stage:is([data-view="refill"], [data-view="pickup"]),
+  .view-motion-stage > .entry-layout { animation-name: entry-fade-in; }
   body:has(.sheet[open]) .main-shell:has(.entry-panel) { transform: none; }
   html:has(.entry-panel) { scroll-padding-bottom: calc(9.25rem + env(safe-area-inset-bottom)); }
   main:has(.entry-panel) { padding-bottom: calc(9.25rem + env(safe-area-inset-bottom)); }

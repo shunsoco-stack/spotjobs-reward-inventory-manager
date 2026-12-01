@@ -1,4 +1,4 @@
-import { addDays, type Calculation, type DaySummary } from "./core";
+import { addDays, type Calculation } from "./core";
 
 export type PerformanceShareScope = "today" | "week";
 
@@ -11,14 +11,6 @@ export interface PerformanceShareOptions {
   today: string;
   demo?: boolean;
 }
-
-const emptyDay = (date: string): Pick<DaySummary, "date" | "pickupCount" | "refillCount" | "earlyCount" | "total"> => ({
-  date,
-  pickupCount: 0,
-  refillCount: 0,
-  earlyCount: 0,
-  total: 0,
-});
 
 function displayDate(date: string, includeYear = true): string {
   const [year, month, day] = date.split("-").map(Number);
@@ -37,7 +29,17 @@ export function buildPerformanceShareText({ scope, summary, today, demo = false 
   const demoPrefix = demo ? "【デモ】" : "";
 
   if (scope === "today") {
-    const day = summary.days.find((item) => item.date === today) ?? emptyDay(today);
+    // The calendar day can contain refills priced under different saved bonus weeks.
+    const day = { pickupCount: 0, refillCount: 0, earlyCount: 0, total: 0 };
+    for (const record of summary.records) {
+      if (!record.valid || record.date !== today) continue;
+      if (record.type === "pickup") day.pickupCount += record.quantity;
+      if (record.type === "refill") {
+        day.refillCount += record.quantity;
+        day.earlyCount += record.earlyCount;
+        day.total += record.total;
+      }
+    }
     return [
       `${demoPrefix}今日のワークストック成績（${displayDate(today)}）`,
       countLine(day.refillCount, day.pickupCount),
@@ -48,11 +50,12 @@ export function buildPerformanceShareText({ scope, summary, today, demo = false 
   }
 
   const weekEnd = addDays(summary.weekStart, 6);
+  const crossesYear = summary.weekStart.slice(0, 4) !== weekEnd.slice(0, 4);
   const tierLine = summary.nextTier
     ? `次の本数ボーナスまであと${summary.nextTier.remaining}本（+${summary.nextTier.rate}円/本）`
     : `週間ボーナス +${summary.countRate}円/本`;
   return [
-    `${demoPrefix}1週間のワークストック成績（${displayDate(summary.weekStart)}〜${displayDate(weekEnd, false)}）`,
+    `${demoPrefix}1週間のワークストック成績（${displayDate(summary.weekStart)}〜${displayDate(weekEnd, crossesYear)}）`,
     countLine(summary.refillCount, summary.pickupCount),
     `早期補充 ${summary.earlyCount}本`,
     `見込み報酬 ${summary.total.toLocaleString("ja-JP")}円`,

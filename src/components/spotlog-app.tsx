@@ -1,24 +1,25 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowDownToLine, ArrowLeft, ArrowUpFromLine, Battery, Check, ChevronRight, Download, History, House, ImagePlus, RotateCcw, ScanLine, Settings2, ShieldCheck, Smartphone, TrendingUp, Trash2, WifiOff, X } from 'lucide-react';
-import { adjacentWeekStart, calculate, createDemoRecords, createRewardSnapshot, defaultSettings, todayLocal, type WorkRecord } from '@/lib/core';
+import { addDays, adjacentWeekStart, calculate, createDemoRecords, createRewardSnapshot, defaultSettings, todayLocal, type Settings, type WorkRecord } from '@/lib/core';
 import { exportCsv, inspectBackup, loadData, saveData, serializeBackup, MAX_BACKUP_BYTES, type AppData } from '@/lib/storage';
 import SettingsPanel from './settings-panel';
 import RecordForm from './record-form';
 import CsvImportPanel from './csv-import-panel';
 import ScreenshotImportPanel from './screenshot-import-panel';
 import SharePanel from './share-panel';
-import { parseCsv } from '@/lib/csv';
+import { parseCsv, type ParsedCsv } from '@/lib/csv';
 import { exportTextFile, isNativeRuntime } from '@/lib/native-runtime';
 import { useSpotJobsSync } from '@/components/sync-host';
-import { dateLabel, KineticGlyphs, Sheet, typeLabel } from './ui';
+import { dateLabel, KineticGlyphs, Sheet, typeLabel, type WeekNavigation } from './ui';
 import { HistoryView, HomeView, InventoryView, SimulatorView, WeeklyView, type View } from './work-views';
 
 const emptyData = (): AppData => ({ version: 2, records: [], settings: structuredClone(defaultSettings), lastArea: defaultSettings.defaultArea });
 type Notice = { text: string; error?: boolean } | null;
+type WeekSelection = { start: string; weekStartsOn: Settings['weekStartsOn'] };
 interface InstallEvent extends Event { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> }
 const titles: Record<View, string> = { home: 'ホーム', refill: '補充入力', pickup: '取出入力', history: '履歴', settings: '設定', inventory: '在庫・棚卸', weekly: '週次報酬', simulator: '報酬シミュレーター' };
 const nav = [{ id: 'home', label: 'ホーム', icon: House }, { id: 'refill', label: '補充', icon: ArrowDownToLine }, { id: 'pickup', label: '取出', icon: ArrowUpFromLine }, { id: 'history', label: '履歴', icon: History }, { id: 'settings', label: '設定', icon: Settings2 }] as const;
@@ -32,10 +33,8 @@ export default function SpotlogApp() {
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState('');
   const [today, setToday] = useState('2026-01-01');
-  const [selectedWeek, setSelectedWeek] = useState<string | null>(null);
+  const [selectedWeek, setSelectedWeek] = useState<WeekSelection | null>(null);
   const [view, setView] = useState<View>('home');
-  const previousView = useRef(view);
-  const viewHeading = useRef<HTMLDivElement>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [undo, setUndo] = useState<AppData | null>(null);
   const [editing, setEditing] = useState<WorkRecord | null>(null);
@@ -43,7 +42,7 @@ export default function SpotlogApp() {
   const [inventoryEditing, setInventoryEditing] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [backup, setBackup] = useState<ReturnType<typeof inspectBackup> | null>(null);
-  const [csvText, setCsvText] = useState<string | null>(null);
+  const [parsedCsv, setParsedCsv] = useState<ParsedCsv | null>(null);
   const [screenshotImport, setScreenshotImport] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [entryVersion, setEntryVersion] = useState(0);
@@ -54,22 +53,32 @@ export default function SpotlogApp() {
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const csvRef = useRef<HTMLInputElement>(null);
+  const viewHeading = useRef<HTMLDivElement>(null);
+  const previousView = useRef(view);
   const channel = useRef<BroadcastChannel | null>(null);
   const savingRef = useRef(false);
   const personalRef = useRef(personal);
   const persistedRef = useRef<AppData | null>(null);
   const data = demo ? sample : personal;
   const currentWeek = useMemo(() => createRewardSnapshot(today, data.settings.defaultArea, data.settings, data.records).weekStart, [today, data]);
-  const week = selectedWeek && selectedWeek < currentWeek ? selectedWeek : currentWeek;
+  const week = useMemo(() => {
+    if (!selectedWeek) return currentWeek;
+    const { start, weekStartsOn } = selectedWeek;
+    const keepStart = weekStartsOn === data.settings.weekStartsOn
+      || data.records.some(record => record.type === 'refill' && record.snapshot?.weekStart === start);
+    const anchor = keepStart
+      ? start
+      : createRewardSnapshot(addDays(start, 3), data.settings.defaultArea, data.settings, data.records).weekStart;
+    return anchor < currentWeek ? anchor : currentWeek;
+  }, [currentWeek, data, selectedWeek]);
   const summary = useMemo(() => calculate(data.records, data.settings, week, today), [data, week, today]);
-  const currentWeekSummary = useMemo(() => !shareOpen || week === currentWeek ? summary : calculate(data.records, data.settings, currentWeek, today), [shareOpen, week, currentWeek, summary, data, today]);
-  const goToView = useCallback((next: string) => { setView(next as View); window.scrollTo({ top: 0, behavior: 'instant' }); }, []);
+  const changeView = useCallback((next: string) => { setView(next as View); window.scrollTo({ top: 0, behavior: 'instant' }); }, []);
   const syncApi = useSpotJobsSync({
     demo, online, ready, saving, data, personalRef, persistedRef, savingRef, channel,
-    setPersonal, setStorageError, setUndo, setNotice, setView: goToView,
+    setPersonal, setStorageError, setUndo, setNotice, setView: changeView,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (previousView.current === view) return;
     previousView.current = view;
     viewHeading.current?.focus({ preventScroll: true });
@@ -133,13 +142,17 @@ export default function SpotlogApp() {
     const changed = { ...data, records, lastArea: record.area ?? data.lastArea };
     const next = syncApi.prepareSavedData(changed, record, exists);
     const ok = await commit(next, message);
-    if (ok) { setEditing(null); setStocktaking(false); setInventoryEditing(false); setEntryVersion(v => v + 1); }
+    if (ok) { setEditing(null); setStocktaking(false); setInventoryEditing(false); setDeleteConfirm(false); setEntryVersion(v => v + 1); }
     return ok;
   }
-  function changeView(next: View) { setView(next); window.scrollTo({ top: 0, behavior: 'instant' }); }
-  function changeWeek(direction: -1 | 0 | 1) {
-    const target = direction === 0 ? currentWeek : adjacentWeekStart(week, direction, data.records, data.settings);
-    setSelectedWeek(target < currentWeek ? target : null);
+  function changeWeek(direction: WeekNavigation) {
+    const next = direction === 'current' ? currentWeek : adjacentWeekStart(week, direction === 'previous' ? -1 : 1, data.records, data.settings);
+    setSelectedWeek(next < currentWeek ? { start: next, weekStartsOn: data.settings.weekStartsOn } : null);
+  }
+  async function saveSettings(settings: Settings) {
+    const lastArea = settings.defaultArea !== data.settings.defaultArea ? settings.defaultArea : data.lastArea;
+    const ok = await commit({ ...data, settings, lastArea }, '設定を保存しました');
+    if (!ok) throw new Error('設定を保存できませんでした。');
   }
   function switchDemo(next: boolean) { setDemo(next); setUndo(null); setNotice({ text: next ? 'デモデータを表示しています。自分の記録には影響しません。' : '自分の記録に戻りました' }); setSelectedWeek(null); changeView('home'); }
   async function exportFile(csv = false) {
@@ -157,7 +170,7 @@ export default function SpotlogApp() {
   }
   async function readFile(file: File | undefined, csv = false) {
     if (!file) return;
-    try { if (file.size > MAX_BACKUP_BYTES) throw new Error('ファイルサイズが上限を超えています。'); const text = await file.text(); if (csv) { parseCsv(text); setCsvText(text); } else setBackup(inspectBackup(text)); }
+    try { if (file.size > MAX_BACKUP_BYTES) throw new Error('ファイルサイズが上限を超えています。'); const text = await file.text(); if (csv) setParsedCsv(parseCsv(text)); else setBackup(inspectBackup(text)); }
     catch (e) { setNotice({ text: e instanceof Error ? e.message : 'ファイルを読み込めません。', error: true }); }
     if (fileRef.current) fileRef.current.value = ''; if (csvRef.current) csvRef.current.value = '';
   }
@@ -185,7 +198,7 @@ export default function SpotlogApp() {
         {view === 'inventory' && <InventoryView summary={summary} settings={data.settings} today={today} onInventoryEdit={() => setInventoryEditing(true)} onStocktake={() => setStocktaking(true)} onEdit={setEditing}/>}
         {view === 'simulator' && <SimulatorView summary={summary} settings={data.settings} today={today}/>}
         {view === 'history' && <><button className="button button-secondary screenshot-entry-action" onClick={() => setScreenshotImport(true)}><ImagePlus size={19}/>スクショから取り込む</button><HistoryView summary={summary} settings={data.settings} today={today} onEdit={setEditing}/></>}
-        {view === 'settings' && <><section className="panel pwa-panel"><div className="section-heading"><Smartphone size={23}/><h2>{nativeRuntime ? 'アプリとして利用中' : 'ホーム画面で、すぐ使える'}</h2></div><p>{nativeRuntime ? '必要なアプリ資産は端末に保存済みです。基本機能をオフラインで利用できます。' : offlineReady ? 'オフラインで使う準備ができています。' : '初回はインターネットに接続して開いてください。'}</p>{!nativeRuntime && install && <button className="button button-primary" onClick={async () => { await install.prompt(); await install.userChoice; setInstall(null); }}><Download size={18}/>アプリをインストール</button>}<p className="field-hint">{nativeRuntime ? syncApi.nativeInstallHint : 'iPhone：Safariの共有 → ホーム画面に追加。Android：Chromeのメニュー → アプリをインストール。オフラインでも入力・履歴・計算を利用できます。'}</p></section>{syncApi.renderSettingsPanel()}<SettingsPanel key={`${demo}-${JSON.stringify(data.settings)}`} settings={data.settings} demo={demo} onSave={async settings => { const ok = await commit({ ...data, settings, lastArea: settings.defaultArea !== data.settings.defaultArea ? settings.defaultArea : data.lastArea }, '設定を保存しました'); if (!ok) throw new Error('設定を保存できませんでした。'); }} onBackup={() => { void exportFile(); }} onImport={() => fileRef.current?.click()} onCsv={() => { void exportFile(true); }} onCsvImport={() => csvRef.current?.click()} onDemo={() => switchDemo(!demo)}/></>}
+        {view === 'settings' && <><section className="panel pwa-panel"><div className="section-heading"><Smartphone size={23}/><h2>{nativeRuntime ? 'アプリとして利用中' : 'ホーム画面で、すぐ使える'}</h2></div><p>{nativeRuntime ? '必要なアプリ資産は端末に保存済みです。基本機能をオフラインで利用できます。' : offlineReady ? 'オフラインで使う準備ができています。' : '初回はインターネットに接続して開いてください。'}</p>{!nativeRuntime && install && <button className="button button-primary" onClick={async () => { await install.prompt(); await install.userChoice; setInstall(null); }}><Download size={18}/>アプリをインストール</button>}<p className="field-hint">{nativeRuntime ? syncApi.nativeInstallHint : 'iPhone：Safariの共有 → ホーム画面に追加。Android：Chromeのメニュー → アプリをインストール。オフラインでも入力・履歴・計算を利用できます。'}</p></section>{syncApi.renderSettingsPanel()}<SettingsPanel key={`${demo}-${JSON.stringify(data.settings)}`} settings={data.settings} demo={demo} onSave={saveSettings} onBackup={() => { void exportFile(); }} onImport={() => fileRef.current?.click()} onCsv={() => { void exportFile(true); }} onCsvImport={() => csvRef.current?.click()} onDemo={() => switchDemo(!demo)}/></>}
         </div>
         <footer className="app-footer"><nav aria-label="プライバシーとサポート">{nativeRuntime ? <><a href="/privacy.html">プライバシーポリシー</a><a href="/support.html">サポート</a></> : <><Link href="/privacy" prefetch={false}>プライバシーポリシー</Link><Link href="/support" prefetch={false}>サポート</Link></>}</nav><p>個人制作の非公式管理ツールです。<br className="mobile-only"/>公式サービスとは関係ありません。</p><p>報酬は個人設定に基づく見込みです。確定額・適用条件は公式サービスで確認してください。</p></footer>
       </main>
@@ -193,9 +206,9 @@ export default function SpotlogApp() {
     <nav className="bottom-nav" aria-label="モバイルナビゲーション">{nav.map(n => <button key={n.id} aria-current={view === n.id ? 'page' : undefined} className={`${view === n.id ? 'active' : ''} ${n.id}`} onClick={() => changeView(n.id)}><span><n.icon size={23}/></span>{n.label}</button>)}</nav>
     {(editing || stocktaking || inventoryEditing) && <Sheet title={editing ? '記録を編集' : inventoryEditing ? '現在庫を編集' : '棚卸'} onClose={() => { setEditing(null); setStocktaking(false); setInventoryEditing(false); setDeleteConfirm(false); }}><RecordForm data={data} today={today} type={editing?.type ?? 'adjustment'} record={editing ?? undefined} adjustmentMode={inventoryEditing ? 'inventory-edit' : 'stocktake'} initialQuantity={Math.max(0, summary.inventory.total)} onSave={saveRecord}/>{editing && <div className="delete-section">{deleteConfirm ? <><p>この{typeLabel(editing.type)}記録（{editing.quantity}本）を削除しますか？<br/>在庫・報酬は再計算されます。</p><div className="dialog-actions"><button className="button button-secondary" onClick={() => setDeleteConfirm(false)}>キャンセル</button><button className="button button-danger" disabled={saving} onClick={async () => { const ok = await commit(syncApi.removeRecord(data, editing.id), '記録を削除しました'); if (ok) { setEditing(null); setDeleteConfirm(false); } }}>削除する</button></div></> : <button className="text-button danger" onClick={() => setDeleteConfirm(true)}><Trash2 size={18}/>この記録を削除</button>}</div>}</Sheet>}
     {backup && <Sheet title="バックアップを復元" onClose={() => setBackup(null)}><p>以下のバックアップを確認してください。</p><dl className="breakdown-list"><div><dt>作成日時</dt><dd>{backup.exportedAt ? new Date(backup.exportedAt).toLocaleString('ja-JP') : '旧形式のため不明'}</dd></div><div><dt>記録数</dt><dd>{backup.recordCount}件</dd></div><div><dt>対象期間</dt><dd>{backup.startDate ? `${backup.startDate} 〜 ${backup.endDate}` : '記録なし'}</dd></div></dl><div className="warning"><div><strong>現在の{demo ? 'デモ' : '端末'}データを上書きします</strong><p>{data.records.length}件の記録と設定が置き換わります。必要な場合は先にバックアップしてください。</p></div></div><button className="button button-secondary" onClick={() => { void exportFile(); }}><Download size={18}/>現在のデータをバックアップ</button><div className="dialog-actions"><button className="button button-secondary" onClick={() => setBackup(null)}>キャンセル</button><button className="button button-primary" disabled={saving} onClick={async () => { const ok = await commit(backup.data, 'バックアップを復元しました', true, true); if (ok) { setBackup(null); setSelectedWeek(null); } }}>確認して上書き復元</button></div></Sheet>}
-    {csvText !== null && <Sheet wide title="CSVから記録を取り込む" onClose={() => setCsvText(null)}><CsvImportPanel text={csvText} data={data} onImport={async records => { const ok = await commit({ ...data, records: [...data.records, ...records] }, `${records.length}件を取り込みました`); if (ok) setCsvText(null); return ok; }}/></Sheet>}
+    {parsedCsv !== null && <Sheet wide title="CSVから記録を取り込む" onClose={() => setParsedCsv(null)}><CsvImportPanel parsed={parsedCsv} data={data} onImport={async records => { const ok = await commit({ ...data, records: [...data.records, ...records] }, `${records.length}件を取り込みました`); if (ok) setParsedCsv(null); return ok; }}/></Sheet>}
     {screenshotImport && <Sheet wide title="スクショから取り込む" onClose={() => { if (!saving) setScreenshotImport(false); }}><ScreenshotImportPanel data={data} today={today} onImport={async records => { const ok = await commit({ ...data, records: [...data.records, ...records] }, `${records.length}件をスクショから登録しました`); if (ok) { setScreenshotImport(false); changeView('history'); } return ok; }}/></Sheet>}
-    {shareOpen && <Sheet title="成績をXで共有" onClose={() => setShareOpen(false)}><SharePanel todaySummary={currentWeekSummary} weekSummary={summary} today={today} demo={demo} online={online}/></Sheet>}
+    {shareOpen && <Sheet title="成績をXで共有" onClose={() => setShareOpen(false)}><SharePanel summary={summary} today={today} demo={demo} online={online}/></Sheet>}
     <input ref={fileRef} hidden type="file" accept=".json,application/json" aria-label="JSONバックアップファイル" onChange={e => { void readFile(e.target.files?.[0]); }}/><input ref={csvRef} hidden type="file" accept=".csv,text/csv" aria-label="CSVファイル" onChange={e => { void readFile(e.target.files?.[0], true); }}/>
     {notice && <div className={`toast ${notice.error ? 'error' : ''}`} role={notice.error ? 'alert' : 'status'}><span>{!notice.error && <span className="toast-check" aria-hidden="true"><Check size={19}/></span>}<span>{notice.text}</span></span>{undo && !notice.error && <button disabled={saving} onClick={async () => { await commit(undo, '操作を元に戻しました', false); }}><RotateCcw size={16}/>元に戻す</button>}<button className="toast-close" aria-label="通知を閉じる" onClick={() => { setNotice(null); setUndo(null); }}><X size={18}/></button></div>}
   </div>;

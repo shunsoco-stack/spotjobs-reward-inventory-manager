@@ -13,17 +13,21 @@ function sampleRecords(): WorkRecord[] {
 }
 describe("CSV parsing", () => {
   it("handles UTF-8 BOM, quoted commas, escaped quotes and multiline cells", () => {
-    expect(parseCsv('\uFEFF日付,本数,メモ\r\n2026/9/14,5,"駅前,\"\"東口\"\"\r\n補充済み"\r\n')).toEqual({ headers: ["日付", "本数", "メモ"], rows: [["2026/9/14", "5", '駅前,"東口"\r\n補充済み']] });
+    expect(parseCsv('\uFEFF日付,本数,メモ\r\n2026/9/14,5,"駅前,\"\"東口\"\"\r\n補充済み"\r\n')).toEqual({
+      headers: ["日付", "本数", "メモ"], rows: [["2026/9/14", "5", '駅前,"東口"\r\n補充済み']], headerLine: 1, rowLines: [2],
+    });
   });
   it("supports spreadsheet tab and semicolon delimiters", () => {
-    expect(parseCsv("日付\t本数\n2026/9/14\t3").rows[0]).toEqual(["2026/9/14", "3"]);
+    expect(parseCsv("\r\n \t\r\n日付\t本数\n2026/9/14\t3")).toEqual({
+      headers: ["日付", "本数"], rows: [["2026/9/14", "3"]], headerLine: 3, rowLines: [4],
+    });
     expect(parseCsv("date;quantity\n2026-09-14;3").headers).toEqual(["date", "quantity"]);
   });
   it("rejects malformed quoting rather than guessing data boundaries", () => {
     for (const text of ['date,quantity\n"2026-09-14,3', 'date,quantity\n"2026-09-14"abc,3', 'date,quantity\n2026-09-"14,3', ""]) expect(() => parseCsv(text)).toThrow();
   });
   it("suggests Japanese and English column mappings", () => {
-    expect(suggestCsvMapping(["メモ", "数量", "記録日", "作業", "早期対象本数", "地域"])).toEqual({ date: 2, quantity: 1, type: 3, area: 5, earlyCount: 4, note: 0 });
+    expect(suggestCsvMapping(["メモ", "数量", "記録日", "作業の種類", "早期対象本数", "地域"])).toEqual({ date: 2, quantity: 1, type: 3, area: 5, earlyCount: 4, note: 0 });
     expect(suggestCsvMapping(["something"])).toMatchObject({ date: -1, quantity: -1 });
   });
 });
@@ -61,6 +65,40 @@ describe("spreadsheet import", () => {
     const result = previewCsvImport(text, suggestCsvMapping(parseCsv(text).headers), settings, []);
     expect(result.errors.map((error) => error.row)).toEqual([2, 3, 4, 5, 6, 7, 8]);
     expect(result.records).toHaveLength(1);
+  });
+  it("reports physical line numbers after blank lines and multiline cells", () => {
+    const parsed = parseCsv('\n日付,本数,メモ\r\n2026/9/14,1,"駅前\r\n東口"\r\n\r\n2026/9/15,不明,');
+    expect(parsed.headerLine).toBe(2);
+    expect(parsed.rowLines).toEqual([3, 6]);
+    const preview = previewCsvImport(parsed, suggestCsvMapping(parsed.headers), settings, []);
+    expect(preview.records).toHaveLength(1);
+    expect(preview.errors.map(error => error.row)).toEqual([6]);
+  });
+  it("explains why a CSV containing only a header cannot be imported", () => {
+    const preview = previewCsvImport("\n日付,本数\n,\n", { date: 0, quantity: 1 }, settings, []);
+    expect(preview.records).toEqual([]);
+    expect(preview.errors).toEqual([{ row: 2, message: "見出しの下に取り込む記録がありません。" }]);
+  });
+  it("matches individual snapshot creation for overlapping weeks and new imports", () => {
+    const saved: WorkRecord[] = [
+      { id: "thursday", type: "refill", date: "2026-09-17", quantity: 1, area: "A", earlyMode: "auto", createdAt: "2099-01-01T00:00:00Z",
+        snapshot: { ...createRewardSnapshot("2026-09-17", "A", settings, []), weekStart: "2026-09-17", thresholds: [{ count: 0, rate: 30 }] } },
+      { id: "monday", type: "refill", date: "2026-09-14", quantity: 1, area: "A", earlyMode: "auto", createdAt: "2099-01-01T00:00:00Z",
+        snapshot: { ...createRewardSnapshot("2026-09-14", "A", settings, []), thresholds: [{ count: 0, rate: 10 }] } },
+    ];
+    for (const dates of [[17, 14, 18, 21], [14, 17, 18, 21]]) {
+      const rows = dates.map(day => "2026-09-" + day + ",1");
+      const result = previewCsvImport(["日付,本数", ...rows].join("\n"), { date: 0, quantity: 1 }, settings, saved);
+      expect(result.errors).toEqual([]);
+      expect(result.records).toHaveLength(dates.length);
+      const accumulated = [...saved];
+      for (const record of result.records) {
+        expect(record.type).toBe("refill");
+        if (record.type !== "refill") continue;
+        expect(record.snapshot).toEqual(createRewardSnapshot(record.date, record.area, settings, accumulated));
+        accumulated.push(record);
+      }
+    }
   });
   it("requires mapped date and quantity columns and enforces merged record limits", () => {
     const text = "日付,本数\n2026-09-14,1";

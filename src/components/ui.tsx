@@ -51,15 +51,18 @@ export function Sheet({ title, children, onClose, wide = false }: { title: strin
     <div className="sheet-body">{children}</div>
   </dialog>;
 }
-export function WeekPicker({ week, current, onChange }: { week: string; current: string; onChange: (direction: -1 | 0 | 1) => void }) {
+export type WeekNavigation = 'previous' | 'next' | 'current';
+
+export function WeekPicker({ week, current, onChange }: { week: string; current: string; onChange: (direction: WeekNavigation) => void }) {
+  const range = `${shortDate(week)} — ${shortDate(addDays(week, 6))}`;
   const isCurrent = week === current;
+  const currentLabel = isCurrent ? '今週' : '今週に戻る';
   return <div className="week-picker">
-    <button type="button" className="icon-button" aria-label="前の週" onClick={() => onChange(-1)}><ChevronLeft size={20}/></button>
-    <button type="button" className="week-label" aria-disabled={isCurrent} tabIndex={isCurrent ? -1 : undefined} onClick={() => { if (!isCurrent) onChange(0); }}>
-      {shortDate(week)} — {shortDate(addDays(week, 6))}
-      <span>{isCurrent ? '今週' : '今週に戻る'}</span>
+    <button type="button" className="icon-button" aria-label="前の週" onClick={() => onChange('previous')}><ChevronLeft size={20}/></button>
+    <button type="button" className="week-label" aria-label={`${range}、${currentLabel}`} aria-disabled={isCurrent} tabIndex={isCurrent ? -1 : undefined} onClick={() => { if (!isCurrent) onChange('current'); }}>
+      {range}<span>{currentLabel}</span>
     </button>
-    <button type="button" className="icon-button" aria-label="次の週" disabled={isCurrent} onClick={() => onChange(1)}><ChevronRight size={20}/></button>
+    <button type="button" className="icon-button" aria-label="次の週" disabled={week >= current} onClick={() => onChange('next')}><ChevronRight size={20}/></button>
   </div>;
 }
 export function Empty({ children }: { children: ReactNode }) { return <div className="empty-state">{children}</div>; }

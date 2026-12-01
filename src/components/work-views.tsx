@@ -3,7 +3,7 @@
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { ArrowDownToLine, ArrowRight, ArrowUpFromLine, Battery, Check, ChevronLeft, ChevronRight, CircleAlert, History, Pencil, ScanLine, Share2, Target, TrendingUp, Zap } from 'lucide-react';
 import { addDays, earningsOverview, goalAdditional, inventoryDays, MAX_SIMULATION_ADDITIONAL, monthStartFor, simulateAdditional, tierProjections, type Area, type Calculation, type EnrichedRecord, type Settings, type WorkRecord } from '@/lib/core';
-import { AREAS, dateLabel, Empty, KineticGlyphs, money, shortDate, typeLabel, weekday, WeekPicker } from './ui';
+import { AREAS, dateLabel, Empty, KineticGlyphs, money, shortDate, typeLabel, weekday, WeekPicker, type WeekNavigation } from './ui';
 
 interface Shared { summary: Calculation; settings: Settings; today: string; }
 export type View = 'home' | 'refill' | 'pickup' | 'history' | 'settings' | 'inventory' | 'weekly' | 'simulator';
@@ -86,7 +86,7 @@ function AnimatedProgress({ value, max, label, tone = 'green' }: { value: number
   </div>;
 }
 
-export function HomeView({ summary: s, settings, today, week, currentWeek, onWeek, onView, onInventoryEdit, onShare, onDemo, empty, welcomeCta }: Shared & { week: string; currentWeek: string; onWeek: (direction: -1 | 0 | 1) => void; onView: (view: View) => void; onInventoryEdit: () => void; onShare: () => void; onDemo: () => void; empty: boolean; welcomeCta?: ReactNode; }) {
+export function HomeView({ summary: s, settings, today, week, currentWeek, onWeek, onView, onInventoryEdit, onShare, onDemo, empty, welcomeCta }: Shared & { week: string; currentWeek: string; onWeek: (direction: WeekNavigation) => void; onView: (view: View) => void; onInventoryEdit: () => void; onShare: () => void; onDemo: () => void; empty: boolean; welcomeCta?: ReactNode; }) {
   const area = settings.defaultArea;
   const next = s.nextTier ? simulateAdditional(s, settings, s.nextTier.remaining, area, true) : null;
   const goal = goalAdditional(s, settings, settings.weeklyGoal, area, true);
@@ -105,21 +105,66 @@ export function HomeView({ summary: s, settings, today, week, currentWeek, onWee
   </div>;
 }
 
-export function WeeklyView({ summary: s, settings, week, currentWeek, onWeek }: Shared & { week: string; currentWeek: string; onWeek: (direction: -1 | 0 | 1) => void }) {
+export function WeeklyView({ summary: s, settings, week, currentWeek, onWeek }: Shared & { week: string; currentWeek: string; onWeek: (direction: WeekNavigation) => void }) {
   return <div className="view-stack"><section className="panel"><div className="section-heading"><h2>週次報酬</h2><WeekPicker week={week} current={currentWeek} onChange={onWeek}/></div><div className="reward-total"><span>補充 {s.refillCount}本の合計</span><strong key={s.total} className="metric-motion">¥{money(s.total)}</strong></div><RewardComposition base={s.base} early={s.earlyBonus} bonus={s.countBonus}/><dl className="breakdown-list"><div><dt>基本報酬</dt><dd>¥{money(s.base)}</dd></div><div><dt>早期補充 <small>{s.earlyCount}本</small></dt><dd>¥{money(s.earlyBonus)}</dd></div><div><dt>本数ボーナス <small>＋{s.countRate}円/本</small></dt><dd>¥{money(s.countBonus)}</dd></div></dl><p className="field-hint">本数ボーナスは、この週の補充本数全体に適用します。地域・早期単価は記録時の設定を保持しています。</p></section>
     <section className="panel"><h2>日別の実績</h2><div className="table-wrap"><table className="weekly-table"><thead><tr><th>日付</th><th className="refill-label">補充</th><th className="pickup-label">取出</th><th>早期</th><th>報酬</th></tr></thead><tbody>{s.days.map(d => <tr key={d.date}><th>{dateLabel(d.date)}</th><td>{d.refillCount}</td><td>{d.pickupCount}</td><td>{d.earlyCount}</td><td>¥{money(d.total)}</td></tr>)}</tbody><tfoot><tr><th>合計</th><td>{s.refillCount}</td><td>{s.pickupCount}</td><td>{s.earlyCount}</td><td>¥{money(s.total)}</td></tr></tfoot></table></div><p className="field-hint">本数の単位：本</p></section>
     <section className="panel"><h2>日別・地域別の補充</h2><div className="table-wrap"><table className="area-table"><thead><tr><th>曜日</th><th>合計</th>{AREAS.map(a => <th key={a} title={settings.regionNames[a]}>{a === 'omitted' ? '省略' : a}</th>)}</tr></thead><tbody>{s.days.map(d => <tr key={d.date}><th>{weekday(d.date)}</th><td>{d.refillCount}</td>{AREAS.map(a => <td key={a}>{d.regionCounts[a]}</td>)}</tr>)}</tbody><tfoot><tr><th>合計</th><td>{s.refillCount}</td>{AREAS.map(a => <td key={a}>{s.days.reduce((n, d) => n + d.regionCounts[a], 0)}</td>)}</tr></tfoot></table></div><p className="field-hint">{AREAS.map(a => `${a === 'omitted' ? '省略' : a}：${settings.regionDescriptions[a]}`).join(' / ')}</p></section></div>;
 }
 
 export function SimulatorView({ summary: s, settings }: Shared) {
-  const [additional, setAdditional] = useState('20');
+  const [additional, setAdditional] = useState<number | ''>(20);
   const [area, setArea] = useState<Area>(settings.defaultArea);
   const [early, setEarly] = useState(true);
-  const amount = Math.min(MAX_SIMULATION_ADDITIONAL, Math.max(0, Math.floor(Number(additional) || 0)));
+  const amount = additional || 0;
   const result = simulateAdditional(s, settings, amount, area, early);
   const goal = goalAdditional(s, settings, settings.weeklyGoal, area, early);
   const tiers = tierProjections(s, settings, area, early);
-  return <div className="simulator-grid"><section className="panel simulator-input"><div className="section-heading"><TrendingUp size={23}/><h2>あと何本、やってみる？</h2></div><label className="field">追加する補充本数<div className="simulator-number"><input type="number" inputMode="numeric" min="0" max={MAX_SIMULATION_ADDITIONAL} step="1" value={additional} onChange={e => setAdditional(e.target.value)} onBlur={() => setAdditional(String(amount))} onFocus={e => e.target.select()}/><span>本</span></div></label><div className="quick-amounts">{[1, 5, 10, 20, 50].map(n => <button key={n} onClick={() => setAdditional(String(Math.min(MAX_SIMULATION_ADDITIONAL, amount + n)))}>+{n}</button>)}</div><label className="field">追加分の地域<select value={area} onChange={e => setArea(e.target.value as Area)}>{AREAS.map(a => <option value={a} key={a}>{settings.regionNames[a]} · {settings.regionRates[a]}円/本</option>)}</select></label><label className="check-field"><input type="checkbox" checked={early} onChange={e => setEarly(e.target.checked)}/>追加分をすべて早期補充として試算</label><p className="field-hint">追加分の基本単価 {settings.regionRates[area]}円 ＋ 早期 {early ? settings.earlyRate : 0}円/本。在庫制限なしの試算です。記録は変更しません。</p></section><section key={`${result.total}-${result.count}-${result.rate}`} className="panel simulation-result result-motion"><span className="eyebrow">SIMULATION</span><h2>追加後の予想報酬</h2><div className="result-amount">¥{money(result.total)}</div><span className="difference-pill">現在より ＋¥{money(result.difference)}</span><dl className="breakdown-list"><div><dt>週間補充</dt><dd>{s.refillCount} → <b>{result.count}本</b></dd></div><div><dt>到達ボーナス</dt><dd>＋{result.rate}円/本</dd></div><div><dt>基本報酬</dt><dd>¥{money(result.base)}</dd></div><div><dt>早期補充</dt><dd>¥{money(result.earlyBonus)}</dd></div><div><dt>本数ボーナス</dt><dd>¥{money(result.countBonus)}</dd></div></dl><p className="field-hint">現在の報酬 ¥{money(s.total)}。新しい段階のボーナスは週全体に適用します。</p></section><section className="panel tier-projections"><h2>各ボーナスまで、あと何本？</h2><div className="tier-list">{tiers.filter(t => t.threshold > 0).map(t => <div key={t.threshold}><div><strong>{t.threshold}本 <small>＋{t.thresholdRate}円/本</small></strong><span>{s.refillCount >= t.threshold ? <span className="green-text"><Check size={15}/>達成済み</span> : `あと${t.additional}本`}</span></div><div><strong>¥{money(t.total)}</strong><span>{s.refillCount >= t.threshold ? '現在の報酬' : `＋¥${money(t.difference)}`}</span></div></div>)}</div></section><section className="panel goal-panel"><div className="section-heading"><Target size={22}/><h2>目標金額まで</h2></div><p>週間目標 <strong>¥{money(settings.weeklyGoal)}</strong></p><div key={goal?.additional ?? 'unreachable'} className="next-number metric-motion">{goal ? <>あと <strong>{money(goal.additional)}</strong> 本</> : <strong>到達できません</strong>}</div><p>{goal ? `到達時の予想報酬 ¥${money(goal.total)}` : '10万本までの試算で目標に届きません。目標・単価を確認してください。'}</p><p className="field-hint">上の地域・早期条件で1本ずつ加算し、ボーナス変化を含めて最初に目標へ届く本数です。</p></section></div>;
+  return <div className="simulator-grid">
+    <section className="panel simulator-input">
+      <div className="section-heading"><TrendingUp size={23}/><h2>あと何本、やってみる？</h2></div>
+      <div className="field">
+        <label htmlFor="simulator-additional">追加する補充本数</label>
+        <div className="simulator-number">
+          <input id="simulator-additional" type="number" inputMode="numeric" min={0} max={MAX_SIMULATION_ADDITIONAL} step={1} value={additional}
+            onChange={event => {
+              const value = event.currentTarget.valueAsNumber;
+              setAdditional(Number.isFinite(value) ? Math.max(0, Math.min(MAX_SIMULATION_ADDITIONAL, Math.floor(value))) : '');
+            }}
+            onBlur={() => { if (additional === '') setAdditional(0); }}
+            onFocus={event => event.currentTarget.select()}/>
+          <span aria-hidden="true">本</span>
+        </div>
+      </div>
+      <div className="quick-amounts">{[1, 5, 10, 20, 50].map(n => <button key={n} type="button" disabled={amount === MAX_SIMULATION_ADDITIONAL} onClick={() => setAdditional(value => Math.min(MAX_SIMULATION_ADDITIONAL, (value || 0) + n))}>+{n}</button>)}</div>
+      <label className="field">追加分の地域<select value={area} onChange={e => setArea(e.target.value as Area)}>{AREAS.map(a => <option value={a} key={a}>{settings.regionNames[a]} · {settings.regionRates[a]}円/本</option>)}</select></label>
+      <label className="check-field"><input type="checkbox" checked={early} onChange={e => setEarly(e.target.checked)}/>追加分をすべて早期補充として試算</label>
+      <p className="field-hint">追加分の基本単価 {settings.regionRates[area]}円 ＋ 早期 {early ? settings.earlyRate : 0}円/本。在庫制限なしの試算です。記録は変更しません。</p>
+    </section>
+    <section key={`${result.total}-${result.count}-${result.rate}`} className="panel simulation-result result-motion">
+      <span className="eyebrow">SIMULATION</span><h2>追加後の予想報酬</h2>
+      <p className="field-hint">試算対象 {dateLabel(s.weekStart)}〜{dateLabel(addDays(s.weekStart, 6))}</p>
+      <div className="result-amount">¥{money(result.total)}</div>
+      <span className="difference-pill">現在より ＋¥{money(result.difference)}</span>
+      <dl className="breakdown-list">
+        <div><dt>週間補充</dt><dd>{money(s.refillCount)} → <b>{money(result.count)}本</b></dd></div>
+        <div><dt>到達ボーナス</dt><dd>＋{result.rate}円/本</dd></div>
+        <div><dt>基本報酬</dt><dd>¥{money(result.base)}</dd></div>
+        <div><dt>早期補充</dt><dd>¥{money(result.earlyBonus)}</dd></div>
+        <div><dt>本数ボーナス</dt><dd>¥{money(result.countBonus)}</dd></div>
+      </dl>
+      <p className="field-hint">現在の報酬 ¥{money(s.total)}。新しい段階のボーナスは週全体に適用します。</p>
+    </section>
+    <section className="panel tier-projections">
+      <h2>各ボーナスまで、あと何本？</h2>
+      {tiers.length ? <div className="tier-list">
+        {tiers.map(tier => <div key={tier.threshold}>
+          <div><strong>{tier.threshold}本 <small>＋{tier.thresholdRate}円/本</small></strong><span>{tier.additional === 0 ? <span className="green-text"><Check size={15}/>達成済み</span> : `あと${tier.additional}本`}</span></div>
+          <div><strong>¥{money(tier.total)}</strong><span>{tier.additional === 0 ? '現在の報酬' : `＋¥${money(tier.difference)}`}</span></div>
+        </div>)}
+      </div> : <p className="field-hint">本数ボーナスの追加段階はありません。</p>}
+    </section>
+    <section className="panel goal-panel"><div className="section-heading"><Target size={22}/><h2>目標金額まで</h2></div><p>週間目標 <strong>¥{money(settings.weeklyGoal)}</strong></p><div key={goal?.additional ?? 'unreachable'} className="next-number metric-motion">{goal ? <>あと <strong>{money(goal.additional)}</strong> 本</> : <strong>到達できません</strong>}</div><p>{goal ? `到達時の予想報酬 ¥${money(goal.total)}` : '10万本までの試算で目標に届きません。目標・単価を確認してください。'}</p><p className="field-hint">上の地域・早期条件で、ボーナスの変化を含めて最初に目標へ届く本数です。</p></section>
+  </div>;
 }
 
 export function InventoryView({ summary: s, today, onInventoryEdit, onStocktake, onEdit }: Shared & { onInventoryEdit: () => void; onStocktake: () => void; onEdit: (record: WorkRecord) => void }) {
@@ -137,8 +182,24 @@ export function RecordList({ records, settings, onEdit }: { records: EnrichedRec
   return <div className="record-list">{records.map(r => { const Icon = r.type === 'refill' ? ArrowDownToLine : r.type === 'pickup' ? ArrowUpFromLine : ScanLine; return <button className={`record-row ${r.type}`} key={r.id} onClick={() => onEdit(r)}><span className={`round-icon ${r.type}`}><Icon size={21}/></span><span className="record-description"><strong>{typeLabel(r.type)} <span>{dateLabel(r.date)}</span></strong><small>{r.type === 'refill' ? `${settings.regionNames[r.area]} · 早期 ${r.earlyCount}本` : r.type === 'pickup' ? '在庫に追加' : r.applied ? '在庫へ反映済み' : '確認記録のみ'}</small>{r.note && <small className="record-note">{r.note}</small>}{r.errors.length > 0 && <small className="warning-text">要確認：{r.errors[0]}</small>}</span><span className="record-value"><strong>{r.quantity}<small>本</small></strong><small>{r.type === 'refill' ? `¥${money(r.total)}` : `在庫 ${r.stockAfter}本`}</small></span><Pencil size={16}/></button>; })}</div>;
 }
 export function HistoryView({ summary, settings, onEdit }: Shared & { onEdit: (r: WorkRecord) => void }) {
-  const [type, setType] = useState('all'); const [area, setArea] = useState('all'); const [date, setDate] = useState('');
-  const records = useMemo(() => summary.records.filter(r => (type === 'all' || r.type === type) && (area === 'all' || r.area === area) && (!date || r.date === date)).slice().reverse(), [summary.records, type, area, date]);
-  return <section className="panel"><div className="section-heading"><History size={22}/><h2>すべての記録</h2><span className="pill">{records.length}件</span></div><div className="segmented history-types">{[['all', 'すべて'], ['refill', '補充'], ['pickup', '取出'], ['adjustment', '棚卸']].map(([id, text]) => <button key={id} className={`${id === type ? 'selected' : ''} ${id}`} aria-pressed={id === type} onClick={() => setType(id)}>{text}</button>)}</div><div className="field-grid history-filters"><label className="field">日付で絞り込み<input type="date" value={date} onChange={e => setDate(e.target.value)}/></label><label className="field">地域で絞り込み<select value={area} onChange={e => setArea(e.target.value)}><option value="all">すべての地域</option>{AREAS.map(a => <option value={a} key={a}>{settings.regionNames[a]}</option>)}</select></label></div>{(date || area !== 'all' || type !== 'all') && <button className="text-button" onClick={() => { setDate(''); setArea('all'); setType('all'); }}>絞り込みを解除</button>}<p className="field-hint">記録をタップすると編集・削除できます。</p><RecordList records={records} settings={settings} onEdit={onEdit}/></section>;
+  const [type, setType] = useState('all');
+  const [area, setArea] = useState('all');
+  const [date, setDate] = useState('');
+  const supportsRegion = type === 'all' || type === 'refill';
+  const activeArea = supportsRegion ? area : 'all';
+  const records = useMemo(() => summary.records.filter(r => (
+    (type === 'all' || r.type === type) && (activeArea === 'all' || (r.type === 'refill' && r.area === activeArea)) && (!date || r.date === date)
+  )).reverse(), [summary.records, type, activeArea, date]);
+  return <section className="panel">
+    <div className="section-heading"><History size={22}/><h2>すべての記録</h2><span className="pill">{records.length}件</span></div>
+    <div className="segmented history-types">{[['all', 'すべて'], ['refill', '補充'], ['pickup', '取出'], ['adjustment', '棚卸']].map(([id, text]) => <button key={id} className={`${id === type ? 'selected' : ''} ${id}`} aria-pressed={id === type} onClick={() => setType(id)}>{text}</button>)}</div>
+    <div className="field-grid history-filters">
+      <label className="field">日付で絞り込み<input type="date" value={date} onChange={e => setDate(e.target.value)}/></label>
+      <label className="field">地域で絞り込み<select value={activeArea} disabled={!supportsRegion} onChange={e => setArea(e.target.value)}><option value="all">すべての地域</option>{AREAS.map(a => <option value={a} key={a}>{settings.regionNames[a]}</option>)}</select></label>
+    </div>
+    {(date || area !== 'all' || type !== 'all') && <button className="text-button" onClick={() => { setDate(''); setArea('all'); setType('all'); }}>絞り込みを解除</button>}
+    <p className="field-hint">記録をタップすると編集・削除できます。</p>
+    <RecordList records={records} settings={settings} onEdit={onEdit}/>
+  </section>;
 }
 

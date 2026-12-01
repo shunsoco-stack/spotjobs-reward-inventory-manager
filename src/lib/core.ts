@@ -184,18 +184,44 @@ function tierRate(quantity: number, thresholds: BonusTier[]): number {
 }
 function emptyRegions(): Record<Area, number> { return { A: 0, B: 0, C: 0, D: 0, omitted: 0 }; }
 
-/** The first saved snapshot owns its seven-day interval and its quantity tiers. */
-export function createRewardSnapshot(date: string, area: Area, settings: Settings, records: WorkRecord[]): RewardSnapshot {
-  let owner: (WorkRecord & { type: "refill"; snapshot: RewardSnapshot }) | undefined;
-  for (const record of records) {
-    if (record.type !== "refill" || !record.snapshot || !isValidDate(record.snapshot.weekStart)) continue;
-    if (date < record.snapshot.weekStart || date > addDays(record.snapshot.weekStart, 6)) continue;
-    if (!owner || byCreation(record, owner) < 0) owner = record as typeof owner;
-  }
+type SnapshottedRefill = WorkRecord & { type: "refill"; snapshot: RewardSnapshot };
+function hasValidRewardSnapshot(record: WorkRecord): record is SnapshottedRefill {
+  return record.type === "refill" && !!record.snapshot && isValidDate(record.snapshot.weekStart);
+}
+function snapshotFor(date: string, area: Area, settings: Settings, owner?: RewardSnapshot): RewardSnapshot {
   return {
     regionRate: settings.regionRates[area], earlyRate: settings.earlyRate, earlyDays: settings.earlyDays,
-    weekStart: owner?.snapshot.weekStart ?? weekStartFor(date, settings.weekStartsOn),
-    thresholds: cleanTiers(owner?.snapshot.thresholds ?? settings.thresholds),
+    weekStart: owner?.weekStart ?? weekStartFor(date, settings.weekStartsOn),
+    thresholds: cleanTiers(owner?.thresholds ?? settings.thresholds),
+  };
+}
+
+/** The first saved snapshot owns its seven-day interval and its quantity tiers. */
+export function createRewardSnapshot(date: string, area: Area, settings: Settings, records: WorkRecord[]): RewardSnapshot {
+  let owner: SnapshottedRefill | undefined;
+  for (const record of records) {
+    if (!hasValidRewardSnapshot(record)) continue;
+    if (date < record.snapshot.weekStart || date > addDays(record.snapshot.weekStart, 6)) continue;
+    if (!owner || byCreation(record, owner) < 0) owner = record;
+  }
+  return snapshotFor(date, area, settings, owner?.snapshot);
+}
+
+/** Index the same owners by date when importing a batch of records. */
+export function indexRewardSnapshots(records: WorkRecord[], settings: Settings) {
+  const owners = new Map<string, SnapshottedRefill>();
+  function add(record: WorkRecord) {
+    if (!hasValidRewardSnapshot(record)) return;
+    for (let day = 0; day < 7; day++) {
+      const date = addDays(record.snapshot.weekStart, day);
+      const owner = owners.get(date);
+      if (!owner || byCreation(record, owner) < 0) owners.set(date, record);
+    }
+  }
+  records.forEach(add);
+  return {
+    add,
+    create: (date: string, area: Area) => snapshotFor(date, area, settings, owners.get(date)?.snapshot),
   };
 }
 
@@ -411,9 +437,28 @@ export function simulateAdditional(calculation: Calculation, settings: Settings,
 }
 export function goalAdditional(calculation: Calculation, settings: Settings, goal: number, area: Area = settings.defaultArea, early = true): RewardProjection | null {
   if (!Number.isFinite(goal)) return null;
-  for (let additional = 0; additional <= MAX_SIMULATION_ADDITIONAL; additional++) {
-    const projection = simulateAdditional(calculation, settings, additional, area, early);
-    if (projection.total >= goal) return projection;
+  const boundaries = calculation.thresholds
+    .map((tier) => tier.count - calculation.refillCount)
+    .filter((additional) => additional > 0 && additional <= MAX_SIMULATION_ADDITIONAL);
+  boundaries.push(MAX_SIMULATION_ADDITIONAL + 1);
+
+  const project = (additional: number) => simulateAdditional(calculation, settings, additional, area, early);
+  let start = 0;
+  for (const boundary of boundaries) {
+    const current = project(start);
+    if (current.total >= goal) return current;
+
+    // Within a tier the unit rate stays fixed. Search only a tier that can reach the goal.
+    let end = boundary - 1;
+    if (start < end && project(end).total >= goal) {
+      while (start < end) {
+        const middle = Math.floor((start + end) / 2);
+        if (project(middle).total >= goal) end = middle;
+        else start = middle + 1;
+      }
+      return project(start);
+    }
+    start = boundary;
   }
   return null;
 }

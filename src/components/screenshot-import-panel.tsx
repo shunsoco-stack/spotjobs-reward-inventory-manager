@@ -50,12 +50,12 @@ export default function ScreenshotImportPanel({ data, today, onImport }: {
   }
 
   async function readImages(files: File[]) {
-    if (!files.length || reading || saving) return;
+    if (!files.length || abort.current || saving) return;
     if (files.length > MAX_IMAGES) { setMessages([`一度に選べる画像は${MAX_IMAGES}枚までです。`]); return; }
-    abort.current?.abort();
     const controller = new AbortController(); abort.current = controller;
     imageUrls.current.forEach(url => URL.revokeObjectURL(url)); imageUrls.current = [];
     setSources([]); setDrafts([]); setMessages([]); setConfirmed(false); setHasRead(false); setReading(true);
+    setProgress({ label: '', value: 0 });
     const nextDrafts: Draft[] = [];
     const failures: string[] = [];
     try {
@@ -83,13 +83,19 @@ export default function ScreenshotImportPanel({ data, today, onImport }: {
           failures.push(`${file.name}：${error instanceof Error ? error.message : '読み取れませんでした。画像を確認してください。'}`);
         }
       }
-    } catch { failures.push(isNativeRuntime()
-      ? '読み取り機能を開けませんでした。アプリを開き直して、もう一度お試しください。'
-      : '読み取り機能を開けませんでした。初回は通信に接続して、もう一度お試しください。'); }
+    } catch {
+      if (!controller.signal.aborted) failures.push(isNativeRuntime()
+        ? '読み取り機能を開けませんでした。アプリを開き直して、もう一度お試しください。'
+        : '読み取り機能を開けませんでした。初回は通信に接続して、もう一度お試しください。');
+    }
     finally {
+      abort.current = null;
       if (mounted.current) {
         setReading(false); setHasRead(true);
-        setMessages([...failures, ...(controller.signal.aborted ? ['読み取りを中止しました。読み取り済みの候補だけ確認できます。'] : [])]);
+        if (controller.signal.aborted) failures.push(nextDrafts.length
+          ? '読み取りを中止しました。読み取り済みの候補を確認できます。'
+          : '読み取りを中止しました。画像を選び直すと再開できます。');
+        setMessages(failures);
       }
     }
   }

@@ -437,6 +437,19 @@ describe("additional-work and goal projections", () => {
     expect(simulateAdditional(result([]), defaultSettings, 100001, "A", false)).toMatchObject({ count: 100001, total: 100001 * 75 });
   });
 
+  it("finds the first whole-unit projection inside a tier and includes the simulation limit", () => {
+    const settings = {
+      ...defaultSettings,
+      regionRates: { ...defaultSettings.regionRates, A: 1 },
+      thresholds: [{ count: 0, rate: 0 }, { count: 99_999, rate: 1 }],
+    };
+    const summary = calculate([], settings, monday, sunday);
+    expect(goalAdditional(summary, settings, 98_765, "A", false)?.additional).toBe(98_765);
+    expect(goalAdditional(summary, settings, 150_000, "A", false)?.additional).toBe(99_999);
+    expect(goalAdditional(summary, settings, 199_999, "A", false)?.additional).toBe(100_000);
+    expect(goalAdditional(summary, settings, 200_001, "A", false)).toBeNull();
+  });
+
   it("does not mutate history or snapshots during simulation", () => {
     const summary = result([savedRefill(49)]);
     const before = JSON.stringify(summary);

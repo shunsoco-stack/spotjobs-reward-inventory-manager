@@ -6,10 +6,9 @@ import type { Calculation } from '@/lib/core';
 import { isNativeRuntime, openExternalUrl } from '@/lib/native-runtime';
 import { buildPerformanceShareText, CANONICAL_APP_URL, createXShareUrl, type PerformanceShareScope } from '@/lib/share';
 
-export default function SharePanel({ todaySummary, weekSummary, today, demo, online }: { todaySummary: Calculation; weekSummary: Calculation; today: string; demo: boolean; online: boolean }) {
+export default function SharePanel({ summary, today, demo, online }: { summary: Calculation; today: string; demo: boolean; online: boolean }) {
   const [scope, setScope] = useState<PerformanceShareScope>('today');
   const [shareError, setShareError] = useState('');
-  const summary = scope === 'today' ? todaySummary : weekSummary;
   const text = useMemo(() => buildPerformanceShareText({ scope, summary, today, demo }), [scope, summary, today, demo]);
   const shareUrl = useMemo(() => createXShareUrl(text), [text]);
 

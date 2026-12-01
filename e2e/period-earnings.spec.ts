@@ -1,4 +1,4 @@
-import { boot, closeNotice, expect, jstDate, navigate, noHorizontalOverflow, seedReferenceThroughUI, test } from './helpers';
+import { boot, closeNotice, expect, jstDate, navigate, noHorizontalOverflow, seedReferenceThroughUI, simulatorView, test } from './helpers';
 import type { Locator } from '@playwright/test';
 
 // Entrance/update motion scales the button's ancestors (view, card, metric),
@@ -130,4 +130,77 @@ test('reduced motion keeps monthly and yearly earnings complete and static', asy
   expect(glyphStyles.every(style => style.opacity === '1')).toBe(true);
   await page.setViewportSize({ width: 320, height: 844 });
   await noHorizontalOverflow(page);
+});
+
+test('week navigation returns from a frozen Monday week to the current Sunday week', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-17T12:00:00+09:00'));
+  await boot(page);
+
+  await navigate(page, '補充');
+  await page.locator('input[type="date"]').fill('2026-09-10');
+  await page.getByRole('textbox', { name: '本数', exact: true }).fill('3');
+  await page.getByRole('button', { name: '対象外', exact: true }).click();
+  await page.getByRole('button', { name: '3本を補充として保存', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('3本を補充として登録しました');
+  await closeNotice(page);
+
+  await navigate(page, '設定');
+  await page.getByLabel('週の開始曜日').selectOption('0');
+  await page.getByRole('button', { name: '設定を保存する', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('設定を保存しました');
+  await navigate(page, 'ホーム');
+
+  const picker = page.locator('.week-picker');
+  const nextWeek = picker.getByRole('button', { name: '次の週', exact: true });
+  await expect(picker.locator('.week-label')).toContainText('9/13 — 9/19');
+  await expect(nextWeek).toBeDisabled();
+
+  await picker.getByRole('button', { name: '前の週', exact: true }).click();
+  await expect(picker.locator('.week-label')).toContainText('9/7 — 9/13');
+  await expect(page.locator('.hero-amount .kinetic-readable')).toHaveText('165円');
+  await nextWeek.click();
+  await expect(picker.locator('.week-label')).toContainText('9/13 — 9/19');
+  await expect(page.locator('.hero-amount .kinetic-readable')).toHaveText('0円');
+  await expect(nextWeek).toBeDisabled();
+});
+
+test('undoing a week-start setting restores the viewed historical week', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-09-29T12:00:00+09:00'));
+  await boot(page);
+  const picker = page.locator('.week-picker');
+  const label = picker.locator('.week-label');
+  await picker.getByRole('button', { name: '前の週', exact: true }).click();
+  await expect(label).toContainText('9/21 — 9/27');
+
+  await navigate(page, '設定');
+  await page.getByLabel('週の開始曜日').selectOption('0');
+  await page.getByRole('button', { name: '設定を保存する', exact: true }).click();
+  await expect(page.locator('.toast')).toContainText('設定を保存しました');
+  await navigate(page, 'ホーム');
+  await expect(label).toContainText('9/20 — 9/26');
+  await page.getByRole('button', { name: '元に戻す', exact: true }).click();
+  await expect(label).toContainText('9/21 — 9/27');
+});
+
+test('simulator displays the actual projected quantity within its bounds on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await boot(page);
+  await simulatorView(page);
+
+  const additional = page.getByRole('spinbutton', { name: '追加する補充本数', exact: true });
+  const result = page.locator('.simulation-result');
+  await expect(result).toContainText('試算対象');
+  await additional.fill('100001');
+  await expect(additional).toHaveValue('100000');
+  await expect(result).toContainText('100,000本');
+  await expect(result.locator('.result-amount')).toHaveText('¥8,500,000');
+  await expect(page.getByRole('button', { name: '+1', exact: true })).toBeDisabled();
+  await noHorizontalOverflow(page);
+
+  await additional.fill('-1');
+  await expect(additional).toHaveValue('0');
+  await expect(result.locator('.result-amount')).toHaveText('¥0');
+  await page.getByRole('button', { name: '+1', exact: true }).click();
+  await expect(additional).toHaveValue('1');
+  await expect(result.locator('.result-amount')).toHaveText('¥65');
 });

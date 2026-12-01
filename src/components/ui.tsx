@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { addDays, type Area } from '@/lib/core';
 
@@ -30,18 +30,25 @@ export function newRecordId() {
 export function Sheet({ title, children, onClose, wide = false }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden'; dialog?.showModal();
-    return () => { dialog?.close(); document.body.style.overflow = overflow; };
+    if (!dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
   }, []);
   return <dialog ref={ref} className={`sheet ${wide ? 'wide' : ''}`} aria-labelledby={id} onCancel={event => { event.preventDefault(); onClose(); }}>
-    <div className="sheet-handle"/><header className="sheet-header"><h2 id={id}>{title}</h2><button className="icon-button" onClick={onClose} aria-label="閉じる"><X size={22}/></button></header>
+    <div className="sheet-handle"/><header className="sheet-header"><h2 id={id}>{title}</h2><button type="button" className="icon-button" onClick={onClose} aria-label="閉じる"><X size={22}/></button></header>
     <div className="sheet-body">{children}</div>
   </dialog>;
 }
-export function WeekPicker({ week, current, onChange }: { week: string; current: string; onChange: (date: string) => void }) {
-  return <div className="week-picker"><button className="icon-button" aria-label="前の週" onClick={() => onChange(addDays(week, -7))}><ChevronLeft size={20}/></button><button className="week-label" onClick={() => onChange(current)} aria-label="今週に戻る">{shortDate(week)} — {shortDate(addDays(week, 6))}<span>{week === current ? '今週' : '今週に戻る'}</span></button><button className="icon-button" aria-label="次の週" disabled={week >= current} onClick={() => onChange(addDays(week, 7))}><ChevronRight size={20}/></button></div>;
+export type WeekNavigation = 'previous' | 'next' | 'current';
+
+export function WeekPicker({ week, current, onChange }: { week: string; current: string; onChange: (direction: WeekNavigation) => void }) {
+  const range = `${shortDate(week)} — ${shortDate(addDays(week, 6))}`;
+  return <div className="week-picker">
+    <button type="button" className="icon-button" aria-label="前の週" onClick={() => onChange('previous')}><ChevronLeft size={20}/></button>
+    <button type="button" className="week-label" onClick={() => onChange('current')} aria-label={`${range}、${week === current ? '今週' : '今週に戻る'}`}>{range}<span>{week === current ? '今週' : '今週に戻る'}</span></button>
+    <button type="button" className="icon-button" aria-label="次の週" disabled={week >= current} onClick={() => onChange('next')}><ChevronRight size={20}/></button>
+  </div>;
 }
 export function Empty({ children }: { children: ReactNode }) { return <div className="empty-state">{children}</div>; }

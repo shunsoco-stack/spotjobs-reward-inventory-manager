@@ -1,4 +1,4 @@
-import { boot, closeNotice, expect, navigate, noHorizontalOverflow, simulatorView, test } from './helpers';
+import { boot, closeNotice, expect, inventoryView, navigate, noHorizontalOverflow, simulatorView, test } from './helpers';
 
 async function motionStyle(page: import('@playwright/test').Page, selector: string) {
   return page.locator(selector).evaluate(element => {
@@ -69,10 +69,10 @@ test('UI motion gives immediate feedback without blocking navigation or sheets',
   const sheetProfile = await motionProfile(page, '.sheet[open]', sheetAnimationName);
   expect(sheetProfile.duration).toBeGreaterThanOrEqual(400);
   expect(sheetProfile.firstTransform).toContain(await page.evaluate(() => window.innerWidth < 600 ? '72px' : '28px'));
-  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('hidden');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('hidden');
   await dialog.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('visible');
 
   await simulatorView(page);
   const simulatorInput = page.locator('.simulator-number input');
@@ -127,7 +127,7 @@ test('reduced motion removes transitions while every action remains usable', asy
   expect(sheetMotion.animationDuration).toBe('0s');
   await dialog.getByRole('button', { name: '閉じる', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await expect.poll(() => page.evaluate(() => document.body.style.overflow)).toBe('');
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('visible');
 
   await simulatorView(page);
   await page.locator('.simulator-input .quick-amounts').getByRole('button', { name: '+20', exact: true }).click();
@@ -142,4 +142,50 @@ test('reduced motion removes transitions while every action remains usable', asy
   expect(toastMotion.animationDuration).toBe('0s');
   await expect(page.locator('.hero-amount .kinetic-readable')).not.toHaveText('0円');
   await noHorizontalOverflow(page);
+});
+
+test('390px entry keeps the save button above navigation while scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await boot(page);
+  await navigate(page, '補充');
+  await expect(page.getByRole('heading', { name: '補充入力', exact: true })).toBeFocused();
+  const save = page.locator('.entry-panel .save-record');
+  const nav = page.getByRole('navigation', { name: 'モバイルナビゲーション' });
+  const position = async () => {
+    const saveBox = await save.boundingBox();
+    const navBox = await nav.boundingBox();
+    if (!saveBox || !navBox) throw new Error('保存ボタンとナビゲーションが表示されていません');
+    expect(saveBox.y).toBeGreaterThan(0);
+    expect(saveBox.y + saveBox.height).toBeLessThanOrEqual(navBox.y + 1);
+    return saveBox.y;
+  };
+  const beforeScroll = await position();
+  await page.evaluate(() => window.scrollTo(0, 500));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
+  expect(await position()).toBeCloseTo(beforeScroll, 0);
+  await noHorizontalOverflow(page);
+});
+
+test('closing or saving nested stocktake sheets restores focus and background scrolling', async ({ page }) => {
+  await boot(page);
+  await inventoryView(page);
+  const open = page.getByRole('button', { name: '棚卸を記録する', exact: true });
+  await open.focus();
+  await open.press('Enter');
+  const editor = page.getByRole('dialog', { name: '棚卸', exact: true });
+  await editor.getByRole('textbox', { name: '本数', exact: true }).fill('4');
+  await editor.getByRole('checkbox', { name: '棚卸数を在庫に反映する' }).check();
+  const save = editor.getByRole('button', { name: '4本を棚卸として保存', exact: true });
+  await save.focus();
+  await save.press('Enter');
+  const confirmation = page.getByRole('dialog', { name: '棚卸数を在庫に反映しますか？', exact: true });
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByRole('button', { name: '閉じる', exact: true }).click();
+  await expect(save).toBeFocused();
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('hidden');
+  await save.press('Enter');
+  await confirmation.getByRole('button', { name: '確認して反映する', exact: true }).click();
+  await expect(editor).not.toBeVisible();
+  await expect(open).toBeFocused();
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).overflow)).toBe('visible');
 });

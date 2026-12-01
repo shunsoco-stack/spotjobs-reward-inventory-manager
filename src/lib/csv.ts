@@ -1,7 +1,8 @@
-import { createRewardSnapshot, todayLocal, type Area, type Settings, type WorkRecord } from "./core";
+import { indexRewardSnapshots, todayLocal, type Area, type Settings, type WorkRecord } from "./core";
 import { isCalendarDate, MAX_BACKUP_BYTES, MAX_RECORDS, validateRecords, validateSettings } from "./storage";
 
-export interface ParsedCsv { headers: string[]; rows: string[][] }
+export const CSV_RECORD_DATA_HEADER = "記録データ（JSON）";
+export interface ParsedCsv { headers: string[]; rows: string[][]; headerLine: number; rowLines: number[] }
 export interface ColumnMapping { date: number; type?: number; quantity: number; area?: number; earlyCount?: number; note?: number }
 export interface CsvImportError { row: number; message: string }
 export interface CsvImportPreview { records: WorkRecord[]; errors: CsvImportError[] }
@@ -20,13 +21,25 @@ function delimiterFor(text: string): string {
 export function parseCsv(text: string): ParsedCsv {
   if (typeof text !== "string" || text.length > MAX_BACKUP_BYTES) throw new Error("CSVファイルが大きすぎます。");
   const source = text.replace(/^\uFEFF/, "");
-  const delimiter = delimiterFor(source);
+  const delimiter = delimiterFor(source.replace(/^(?:[^\S\r\n]*(?:\r\n?|\n))+/, ""));
   const table: string[][] = [];
+  const rowLines: number[] = [];
+  let line = 1, rowLine = 1;
   let row: string[] = [], cell = "", quoted = false, closed = false;
   const endCell = () => { row.push(cell); cell = ""; closed = false; if (row.length > 128) throw new Error("CSVの列数は128列以内にしてください。"); };
-  const endRow = () => { endCell(); if (row.some((value) => value.trim() !== "")) table.push(row); row = []; if (table.length > MAX_RECORDS + 1) throw new Error("CSVの記録は20,000件以内にしてください。"); };
+  const endRow = () => {
+    endCell();
+    if (row.some((value) => value.trim() !== "")) {
+      table.push(row);
+      rowLines.push(rowLine);
+    }
+    row = [];
+    rowLine = line;
+    if (table.length > MAX_RECORDS + 1) throw new Error("CSVの記録は20,000件以内にしてください。");
+  };
   for (let index = 0; index < source.length; index++) {
     const char = source[index];
+    if (char === "\r" || (char === "\n" && source[index - 1] !== "\r")) line++;
     if (quoted) {
       if (char === '"') { if (source[index + 1] === '"') { cell += '"'; index++; } else { quoted = false; closed = true; } }
       else cell += char;
@@ -43,10 +56,10 @@ export function parseCsv(text: string): ParsedCsv {
   if (!table.length) throw new Error("CSVに見出しと記録がありません。");
   const headers = table.shift()!.map((header) => header.trim());
   if (!headers.some(Boolean)) throw new Error("CSVの見出しを確認してください。");
-  return { headers, rows: table };
+  return { headers, rows: table, headerLine: rowLines.shift()!, rowLines };
 }
 const HEADER_ALIASES: Record<keyof ColumnMapping, string[]> = {
-  date: ["日付", "記録日", "作業日", "date"], type: ["作業", "種類", "作業種類", "type"],
+  date: ["日付", "記録日", "作業日", "date"], type: ["作業", "種類", "作業種類", "作業の種類", "type"],
   quantity: ["本数", "数量", "quantity", "count"], area: ["エリア", "地域", "area", "region"],
   earlyCount: ["早期対象本数", "早期対象", "早期対象本数（手動）", "早期補充本数", "earlycount", "manualearly"],
   note: ["メモ", "備考", "note", "memo"],
@@ -91,18 +104,21 @@ function csvArea(text: string, settings: Settings): Area {
   throw new Error(`エリア「${text}」を判別できません。設定のエリア名または A・B・C・D を指定してください。`);
 }
 
-export function previewCsvImport(text: string, mapping: ColumnMapping, settings: Settings, existingRecords: WorkRecord[]): CsvImportPreview {
-  const { headers, rows } = parseCsv(text);
+export function previewCsvImport(csv: string | ParsedCsv, mapping: ColumnMapping, settings: Settings, existingRecords: WorkRecord[]): CsvImportPreview {
+  const { headers, rows, headerLine, rowLines } = typeof csv === "string" ? parseCsv(csv) : csv;
   const safeSettings = validateSettings(settings);
-  const machineColumn = headers.indexOf("記録データ（JSON）");
+  const machineColumn = headers.indexOf(CSV_RECORD_DATA_HEADER);
   const errors: CsvImportError[] = [], records: WorkRecord[] = [];
   const usedIds = new Set(existingRecords.map((record) => record.id));
-  if (existingRecords.length + rows.length > MAX_RECORDS) return { records, errors: [{ row: 1, message: "取込後の記録が20,000件を超えます。" }] };
+  if (!rows.length) return { records, errors: [{ row: headerLine, message: "見出しの下に取り込む記録がありません。" }] };
+  if (existingRecords.length + rows.length > MAX_RECORDS) return { records, errors: [{ row: headerLine, message: "取込後の記録が20,000件を超えます。" }] };
   if (machineColumn < 0) {
-    if (![mapping.date, mapping.quantity].every((index) => Number.isInteger(index) && index >= 0 && index < headers.length)) return { records, errors: [{ row: 1, message: "日付と本数の列を選択してください。" }] };
-    for (const index of Object.values(mapping)) if (index !== undefined && (!Number.isInteger(index) || index < 0 || index >= headers.length)) return { records, errors: [{ row: 1, message: "列の割り当てを確認してください。" }] };
+    if (![mapping.date, mapping.quantity].every((index) => Number.isInteger(index) && index >= 0 && index < headers.length)) return { records, errors: [{ row: headerLine, message: "日付と本数の列を選択してください。" }] };
+    for (const index of Object.values(mapping)) if (index !== undefined && (!Number.isInteger(index) || index < 0 || index >= headers.length)) return { records, errors: [{ row: headerLine, message: "列の割り当てを確認してください。" }] };
   }
   const now = Date.now();
+  const today = todayLocal(new Date(now));
+  let snapshots: ReturnType<typeof indexRewardSnapshots> | undefined;
   rows.forEach((row, index) => {
     try {
       if (row.length !== headers.length) throw new Error(`列数が見出し（${headers.length}列）と一致しません。`);
@@ -120,19 +136,21 @@ export function previewCsvImport(text: string, mapping: ColumnMapping, settings:
         if (type === "refill") {
           const area = csvArea(read("area"), safeSettings);
           const early = read("earlyCount").trim();
+          snapshots ??= indexRewardSnapshots(existingRecords, safeSettings);
           record = { ...base, type, area, earlyMode: early === "" ? "auto" : "manual",
             ...(early === "" ? {} : { manualEarly: quantity(early, true) }),
-            snapshot: createRewardSnapshot(date, area, safeSettings, [...existingRecords, ...records]),
+            snapshot: snapshots.create(date, area),
           };
         } else if (type === "pickup") record = { ...base, type };
         else record = { ...base, type, applied: false };
         record = validateRecords([record])[0];
       }
-      if (record.date > todayLocal()) throw new Error("未来の日付は取り込めません。");
+      if (record.date > today) throw new Error("未来の日付は取り込めません。");
       if (usedIds.has(record.id)) throw new Error("記録IDが既存データまたはCSV内で重複しています。");
       usedIds.add(record.id);
       records.push(record);
-    } catch (error) { errors.push({ row: index + 2, message: error instanceof Error ? error.message : "この行を読み込めません。" }); }
+      snapshots?.add(record);
+    } catch (error) { errors.push({ row: rowLines[index], message: error instanceof Error ? error.message : "この行を読み込めません。" }); }
   });
   return { records, errors };
 }

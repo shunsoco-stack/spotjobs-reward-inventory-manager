@@ -115,6 +115,10 @@ input[type="checkbox"] { accent-color: var(--green); }
   from { opacity: .12; transform: translateY(16px); }
   to { opacity: 1; transform: translateY(0); }
 }
+@keyframes entry-fade-in {
+  from { opacity: .15; }
+  to { opacity: 1; }
+}
 @keyframes card-enter {
   from { opacity: .08; transform: translateY(24px) scale(.965); }
   to { opacity: 1; transform: translateY(0) scale(1); }
@@ -719,6 +723,7 @@ fieldset.settings-section > div.settings-section > .button-secondary { justify-s
 .history-types button.selected.pickup { color: var(--pickup); background: var(--pickup-soft); }
 .record-row.refill .record-description > strong { color: var(--refill); }
 .record-row.pickup .record-description > strong { color: var(--pickup); }
+body:has(.sheet[open]) { overflow: hidden; }
 .sheet { position: fixed; inset: auto 0 0; margin: 0; width: 100%; max-width: none; max-height: calc(100dvh - 24px); border: 1px solid var(--line); border-bottom: 0; border-radius: 24px 24px 0 0; padding: 0; color: var(--text); background: var(--surface); box-shadow: 0 -12px 60px rgb(0 0 0 / 16%); overflow: auto; overscroll-behavior: contain; }
 .sheet[open] { animation: sheet-enter var(--motion-emphasis) var(--motion-ease-out) both; }
 .sheet::backdrop { background: rgb(9 23 18 / 48%); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
@@ -790,11 +795,13 @@ html[data-theme="dark"] .x-share-button { background: #f5f5f5; color: #0f1419; }
 .screenshot-import .notice > strong { display: block; margin-bottom: .375rem; }
 @media (max-width: 480px) { .candidate-datetime { grid-template-columns: minmax(0, 1fr); } }
 .csv-import > .field-hint { margin-top: -.6rem; }
+.csv-import .field select { min-width: 0; text-overflow: ellipsis; }
+.csv-import .warning > div { min-width: 0; }
 .import-preview-list { max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
 .import-preview-list:empty { display: none; }
 .import-preview-list > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .2rem .75rem; padding: .8rem .875rem; border-bottom: 1px solid var(--line); font-size: .8125rem; }
 .import-preview-list > div:last-child { border-bottom: 0; }
-.import-preview-list small { grid-column: 1 / -1; color: var(--muted); font-size: .6875rem; }
+.import-preview-list small { grid-column: 1 / -1; color: var(--muted); font-size: .6875rem; overflow-wrap: anywhere; }
 .toast { position: fixed; z-index: 100; left: calc(1rem + env(safe-area-inset-left)); right: calc(1rem + env(safe-area-inset-right)); bottom: calc(88px + env(safe-area-inset-bottom)); max-width: 600px; margin: 0 auto; background: #193c31; color: #f4fff9; border-radius: 15px; box-shadow: 0 8px 36px rgb(0 0 0 / 18%); padding: .875rem 2.8rem .875rem 1rem; display: flex; flex-wrap: wrap; gap: .35rem 1rem; align-items: center; font-size: .8125rem; line-height: 1.7; animation: toast-enter var(--motion-emphasis) var(--motion-ease-out) both; }
 .toast > span { display: flex; align-items: flex-start; gap: .55rem; min-width: 0; }
 .toast-check { display: grid; place-items: center; width: 30px; height: 30px; margin-top: -.15rem; border-radius: 50%; background: rgb(165 237 199 / 16%); color: #a5edc7; animation: toast-check-pop 360ms 110ms var(--motion-ease-out) both; flex: none; }
@@ -1052,6 +1059,8 @@ html[data-theme="dark"] .x-share-button { background: #f5f5f5; color: #0f1419; }
   .area-options button.selected { padding: calc(.5rem - 1px) calc(.2rem - 1px); }
   .area-options button strong { font-size: .75rem; line-height: 1.4; }
   .area-options button span { font-size: .625rem; line-height: 1.4; }
+  .view-motion-stage:is([data-view="refill"], [data-view="pickup"]),
+  .view-motion-stage > .entry-layout { animation-name: entry-fade-in; }
   .entry-panel { padding-bottom: 6.5rem; }
   .entry-panel .save-record { position: fixed; z-index: 19; left: calc(1rem + env(safe-area-inset-left)); right: calc(1rem + env(safe-area-inset-right)); bottom: calc(5.15rem + env(safe-area-inset-bottom)); width: auto; min-height: 54px; box-shadow: 0 7px 26px rgb(15 50 36 / 20%); }
   .app-shell:has(.entry-panel) .toast { bottom: calc(9.25rem + env(safe-area-inset-bottom)); }

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowDownToLine, ArrowLeft, ArrowUpFromLine, Battery, Check, ChevronRight, Download, History, House, ImagePlus, RotateCcw, ScanLine, Settings2, ShieldCheck, Smartphone, TrendingUp, Trash2, WifiOff, X } from 'lucide-react';
-import { addDays, adjacentWeekStart, calculate, createDemoRecords, createRewardSnapshot, defaultSettings, todayLocal, type WorkRecord } from '@/lib/core';
+import { adjacentWeekStart, calculate, createDemoRecords, createRewardSnapshot, defaultSettings, todayLocal, type WorkRecord } from '@/lib/core';
 import { exportCsv, inspectBackup, loadData, saveData, serializeBackup, MAX_BACKUP_BYTES, type AppData } from '@/lib/storage';
 import SettingsPanel from './settings-panel';
 import RecordForm from './record-form';
@@ -34,6 +34,8 @@ export default function SpotlogApp() {
   const [today, setToday] = useState('2026-01-01');
   const [selectedWeek, setSelectedWeek] = useState<string | null>(null);
   const [view, setView] = useState<View>('home');
+  const previousView = useRef(view);
+  const viewHeading = useRef<HTMLDivElement>(null);
   const [notice, setNotice] = useState<Notice>(null);
   const [undo, setUndo] = useState<AppData | null>(null);
   const [editing, setEditing] = useState<WorkRecord | null>(null);
@@ -58,7 +60,7 @@ export default function SpotlogApp() {
   const persistedRef = useRef<AppData | null>(null);
   const data = demo ? sample : personal;
   const currentWeek = useMemo(() => createRewardSnapshot(today, data.settings.defaultArea, data.settings, data.records).weekStart, [today, data]);
-  const week = selectedWeek ?? currentWeek;
+  const week = selectedWeek && selectedWeek < currentWeek ? selectedWeek : currentWeek;
   const summary = useMemo(() => calculate(data.records, data.settings, week, today), [data, week, today]);
   const currentWeekSummary = useMemo(() => !shareOpen || week === currentWeek ? summary : calculate(data.records, data.settings, currentWeek, today), [shareOpen, week, currentWeek, summary, data, today]);
   const goToView = useCallback((next: string) => { setView(next as View); window.scrollTo({ top: 0, behavior: 'instant' }); }, []);
@@ -66,6 +68,12 @@ export default function SpotlogApp() {
     demo, online, ready, saving, data, personalRef, persistedRef, savingRef, channel,
     setPersonal, setStorageError, setUndo, setNotice, setView: goToView,
   });
+
+  useEffect(() => {
+    if (previousView.current === view) return;
+    previousView.current = view;
+    viewHeading.current?.focus({ preventScroll: true });
+  }, [view]);
 
   useEffect(() => {
     let active = true;
@@ -129,7 +137,10 @@ export default function SpotlogApp() {
     return ok;
   }
   function changeView(next: View) { setView(next); window.scrollTo({ top: 0, behavior: 'instant' }); }
-  function changeWeek(next: string) { setSelectedWeek(next === currentWeek ? null : next === addDays(week, -7) ? adjacentWeekStart(week, -1, data.records, data.settings) : next === addDays(week, 7) ? adjacentWeekStart(week, 1, data.records, data.settings) : next); }
+  function changeWeek(direction: -1 | 0 | 1) {
+    const target = direction === 0 ? currentWeek : adjacentWeekStart(week, direction, data.records, data.settings);
+    setSelectedWeek(target < currentWeek ? target : null);
+  }
   function switchDemo(next: boolean) { setDemo(next); setUndo(null); setNotice({ text: next ? 'デモデータを表示しています。自分の記録には影響しません。' : '自分の記録に戻りました' }); setSelectedWeek(null); changeView('home'); }
   async function exportFile(csv = false) {
     try {
@@ -159,7 +170,13 @@ export default function SpotlogApp() {
         {demo && <div className="demo-banner"><div><strong>デモデータでお試し中</strong><span>自分の記録には影響しません</span></div><button onClick={() => switchDemo(false)}>終了<X size={17}/></button></div>}
         {storageError && <div className="warning" role="alert"><div><strong>保存データを開けませんでした</strong><p>{storageError}</p><button className="text-button" onClick={() => changeView('settings')}>設定からバックアップを復元</button></div></div>}
         <div key={view} className="view-motion-stage" data-view={view}>
-        <div className="page-heading"><div>{['inventory', 'weekly', 'simulator'].includes(view) && <button className="text-button back-link" onClick={() => changeView('home')}><ArrowLeft size={17}/>ホーム</button>}<h1><span className="kinetic-readable">{titles[view]}</span><KineticGlyphs text={titles[view]} startDelay={35} step={42}/></h1></div><span>{dateLabel(today)}</span></div>
+        <div className="page-heading" ref={viewHeading} tabIndex={-1} role="group" aria-labelledby="view-title">
+          <div>
+            {['inventory', 'weekly', 'simulator'].includes(view) && <button className="text-button back-link" onClick={() => changeView('home')}><ArrowLeft size={17}/>ホーム</button>}
+            <h1 id="view-title"><span className="kinetic-readable">{titles[view]}</span><KineticGlyphs text={titles[view]} startDelay={35} step={42}/></h1>
+          </div>
+          <span>{dateLabel(today)}</span>
+        </div>
         {view === 'home' && <>
           {syncApi.renderHomeAction(() => changeView('settings'))}
           <HomeView summary={summary} settings={data.settings} today={today} week={week} currentWeek={currentWeek} onWeek={changeWeek} onView={changeView} onInventoryEdit={() => setInventoryEditing(true)} onShare={() => setShareOpen(true)} onDemo={() => switchDemo(true)} empty={!data.records.length} welcomeCta={syncApi.homeWelcomeCta}/><div className="home-tools"><button onClick={() => changeView('inventory')}><ScanLine size={21}/>在庫・棚卸<ChevronRight size={18}/></button><button onClick={() => changeView('simulator')}><TrendingUp size={21}/>報酬シミュレーター<ChevronRight size={18}/></button><button className="screenshot-home-action" onClick={() => setScreenshotImport(true)}><ImagePlus size={21}/>スクショから取り込む<ChevronRight size={18}/></button></div></>}

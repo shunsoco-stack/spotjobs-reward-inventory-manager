@@ -15,12 +15,16 @@ const REFRESH_ALARM_NAME = "spotlog-remote-refresh";
 const DEFAULT_BRIDGE_URL = "https://spotjobs-reward-inventory-sync.vercel.app";
 const DEFAULT_INTERVAL = 30;
 const SPOTJOBS_PAGE_URL = "https://app.spot.jobs/user-job-list";
-const SOURCE_VERSION = "spotlog-edge/0.3.0";
+const SOURCE_VERSION = "spotlog-edge/0.3.1";
 const DEDICATED_TAB_KEY = "dedicatedSyncTab";
 const DEDICATED_TAB_SESSION_KEY = "dedicatedSyncTabSession";
 const LAST_REQUEST_KEY = "lastSpotJobsRequestAt";
+const LAST_TAB_RELOAD_KEY = "lastDedicatedTabReloadAt";
 const MIN_REQUEST_INTERVAL_MS = 60_000;
+const MIN_TAB_RELOAD_INTERVAL_MS = 55 * 60_000;
 const TAB_LOAD_TIMEOUT_MS = 30_000;
+const TOKEN_RECHECK_INTERVAL_MS = 2_500;
+const TOKEN_RECHECK_LIMIT = 8;
 let runningSync = null;
 
 // Fixed, user-facing messages. Raw collector or browser error text is never
@@ -173,15 +177,22 @@ async function rememberDedicatedTab(tabId, windowId) {
 }
 
 /**
- * Resolves true once a freshly opened tab reports status "complete" (false on
- * timeout or a closed tab). An already-complete tab also counts.
+ * Watches for completion, starting the reload only after the listener is set.
+ * A reload must emit "loading" before "complete" for the dedicated tab.
  */
-function watchTabLoad(tabId) {
+function watchTabLoad(tabId, { reload = false } = {}) {
   return new Promise((resolve) => {
     let done = false;
-    let timer;
+    let sawLoading = !reload;
+    let sawComplete = false;
+    let reloadAcknowledged = !reload;
     const listener = (updatedId, changeInfo) => {
-      if (updatedId === tabId && changeInfo?.status === "complete") finish(true);
+      if (updatedId !== tabId) return;
+      if (changeInfo?.status === "loading") sawLoading = true;
+      if (changeInfo?.status === "complete" && sawLoading) {
+        sawComplete = true;
+        if (reloadAcknowledged) finish(true);
+      }
     };
     const finish = (loaded) => {
       if (done) return;
@@ -190,8 +201,19 @@ function watchTabLoad(tabId) {
       chrome.tabs.onUpdated.removeListener(listener);
       resolve(loaded);
     };
-    timer = setTimeout(() => finish(false), TAB_LOAD_TIMEOUT_MS);
+    const timer = setTimeout(() => finish(false), TAB_LOAD_TIMEOUT_MS);
     chrome.tabs.onUpdated.addListener(listener);
+    if (reload) {
+      Promise.resolve().then(() => chrome.tabs.reload(tabId)).then(
+        () => {
+          reloadAcknowledged = true;
+          if (sawComplete) finish(true);
+        },
+        () => finish(false)
+      );
+      return;
+    }
+    // A newly created tab can finish loading before the listener was added.
     chrome.tabs.get(tabId).then(
       (tab) => { if (tab?.status === "complete") finish(true); },
       () => finish(false)
@@ -221,16 +243,15 @@ async function openDedicatedTab() {
   try {
     await chrome.tabs.update(tab.id, { autoDiscardable: false });
   } catch {
-    // Best effort only; the extension never reloads the tab.
+    // Preventing automatic discards is best effort.
   }
   const loaded = await watchTabLoad(tab.id);
-  return { tabId: tab.id, windowId: tab.windowId, loaded };
+  return { tabId: tab.id, windowId: tab.windowId, loaded, openedNow: true };
 }
 
 /**
  * Returns the extension-owned sync tab, opening it only when it is missing.
- * The extension never reloads any tab, and tabs the user opened are never
- * selected, queried, or otherwise touched.
+ * Tabs the user opened are never selected, queried, or touched.
  */
 async function prepareDedicatedTab() {
   const stored = await readDedicatedTab();
@@ -242,12 +263,32 @@ async function prepareDedicatedTab() {
       tab = null;
     }
     if (tab && isSpotJobsListUrl(tab.url || tab.pendingUrl)) {
-      return { tabId: tab.id, windowId: tab.windowId, loaded: true };
+      return { tabId: tab.id, windowId: tab.windowId, loaded: true, openedNow: false };
     }
     // Closed, or navigated away by the user: forget it without touching it.
     await forgetDedicatedTab();
   }
   return openDedicatedTab();
+}
+
+/** Returns false during the cooldown. A failed reload also counts as an attempt. */
+async function reloadDedicatedTab(tabId) {
+  const stored = await chrome.storage.local.get(LAST_TAB_RELOAD_KEY);
+  const last = Number(stored?.[LAST_TAB_RELOAD_KEY]);
+  const now = Date.now();
+  if (Number.isFinite(last) && last <= now && now - last < MIN_TAB_RELOAD_INTERVAL_MS) return false;
+
+  // Ownership or navigation may have changed while the collector was running.
+  const dedicated = await readDedicatedTab();
+  if (dedicated?.tabId !== tabId) throw new CollectionError("SPOTLOG_TAB_UNAVAILABLE");
+  const tab = await chrome.tabs.get(tabId);
+  if (!isSpotJobsListUrl(tab?.pendingUrl || tab?.url)) throw new CollectionError("SPOTLOG_TAB_UNAVAILABLE");
+
+  await chrome.storage.local.set({ [LAST_TAB_RELOAD_KEY]: Date.now() });
+  if (!(await watchTabLoad(tabId, { reload: true }))) {
+    throw new CollectionError("SPOTLOG_TAB_UNAVAILABLE");
+  }
+  return true;
 }
 
 /** Returns true when a SPOTJOBS request was already made within the interval. */
@@ -278,6 +319,33 @@ async function collectFromTab(tabId) {
     throw new CollectionError("SPOTLOG_API_FORMAT_CHANGED");
   }
   return result;
+}
+
+function isStaleTokenError(error) {
+  return error instanceof CollectionError && error.code === "SPOTLOG_TOKEN_STALE";
+}
+
+async function collectWithTokenRecovery({ tabId, openedNow }) {
+  try {
+    return await collectFromTab(tabId);
+  } catch (error) {
+    if (!isStaleTokenError(error)) throw error;
+    if (!openedNow && !(await reloadDedicatedTab(tabId))) throw error;
+  }
+
+  // The collector only reports a stale token before sending the official GET.
+  const deadline = Date.now() + TOKEN_RECHECK_INTERVAL_MS * TOKEN_RECHECK_LIMIT;
+  for (let attempt = 0; attempt < TOKEN_RECHECK_LIMIT; attempt += 1) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(TOKEN_RECHECK_INTERVAL_MS, remaining)));
+    try {
+      return await collectFromTab(tabId);
+    } catch (error) {
+      if (!isStaleTokenError(error)) throw error;
+    }
+  }
+  throw new CollectionError("SPOTLOG_TOKEN_STALE");
 }
 
 function collectionFailure(code) {
@@ -390,8 +458,7 @@ async function performSync(trigger = "scheduled", expectedConfig) {
       return status;
     }
     if (!prepared.loaded) throw new CollectionError("SPOTLOG_TAB_NOT_LOADED");
-    // Exactly one collection per run: failures are reported, never retried.
-    collected = await collectFromTab(prepared.tabId);
+    collected = await collectWithTokenRecovery(prepared);
   } catch (error) {
     const failure = collectionFailure(error instanceof CollectionError ? error.code : "");
     const status = await setStatus(failure.state, failure.message, { trigger });

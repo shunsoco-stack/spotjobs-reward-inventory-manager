@@ -1,11 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { format } from "node:util";
 import { decryptSnapshot, deriveSyncSecrets, generateSyncCode } from "../lib/protocol.js";
 
 const originalChrome = globalThis.chrome;
 const originalFetch = globalThis.fetch;
 const originalWindow = globalThis.window;
 const realDateNow = Date.now;
+const realSetTimeout = globalThis.setTimeout;
 let clockOffset = 0;
 let importId = 0;
 
@@ -14,7 +16,13 @@ const SENTINEL_KEY = "firebase:authUser:SENTINEL_API_KEY_DO_NOT_LEAK:[DEFAULT]";
 const SENTINELS = [SENTINEL_TOKEN, "SENTINEL_API_KEY_DO_NOT_LEAK", "SENTINEL_REFRESH_DO_NOT_LEAK"];
 const SPOTJOBS_URL = "https://spotjobs-api.spotapi.jp/api/v1/rounder/work?taskStatus=FINISHED&pageNum=1&pageSize=50";
 const USER_TAB_URL = "https://app.spot.jobs/user-job-list";
+const TOKEN_STALE_MESSAGE = "SPOTJOBSのログイン情報を更新できませんでした。PCのEdgeでSPOTJOBSを開いたままにして、しばらくしてから再試行してください。";
 const MINUTE = 60 * 1000;
+const DEDICATED_TAB_ID = 90;
+const EXISTING_DEDICATED_TAB = {
+  storedTab: { tabId: DEDICATED_TAB_ID, windowId: 10 },
+  initialTabs: [1, DEDICATED_TAB_ID].map((id) => ({ id, windowId: 10, url: USER_TAB_URL, status: "complete" }))
+};
 
 function json(value, status = 200) {
   return new Response(JSON.stringify(value), { status, headers: { "Content-Type": "application/json" } });
@@ -98,6 +106,8 @@ async function loadBackground({
   windows = [{ id: 10, type: "normal", focused: true }],
   uploadStatus = 200,
   remotePending = true,
+  autoCompleteReload = true,
+  reloadError,
   auth = "valid",
   pageResponse = () => json({ data: { list: [{ rounderWorkId: "test-1", workType: "BATTERY_INSERT", endTime: "2026-11-15 10:00:00", score: 3, spotDetail: { spotName: "テスト店舗" } }] } })
 } = {}) {
@@ -134,14 +144,14 @@ async function loadBackground({
     const tab = tabs.get(tabId);
     for (const callback of [...(listenerSets.tab || [])]) callback(tabId, changeInfo, { ...tab });
   };
-  const finishLoading = (tabId) => setImmediate(() => {
+  const completeTabLoad = (tabId) => {
     const tab = tabs.get(tabId);
     if (!tab) return;
     tab.status = "complete";
     tab.url = tab.pendingUrl || tab.url;
     delete tab.pendingUrl;
     emitTabUpdated(tabId, { status: "complete" });
-  });
+  };
   const request = {
     requestId: "b17da59e-9928-4cf6-87f7-b7d76a446387",
     requestedAt: new Date().toISOString(),
@@ -156,7 +166,7 @@ async function loadBackground({
     },
     removeListener(callback) { listenerSets[key]?.delete(callback); }
   });
-  const secrets = await deriveSyncSecrets(syncCode);
+  const secrets = await deriveSyncSecrets(data.config.syncCode);
   globalThis.chrome = {
     storage: {
       local: {
@@ -207,10 +217,22 @@ async function loadBackground({
           id, windowId: properties.windowId, url: "", pendingUrl: properties.url,
           status: "loading", active: properties.active
         });
-        finishLoading(id);
+        setImmediate(() => completeTabLoad(id));
         return { ...tabs.get(id) };
       },
-      async reload() { assert.fail("The extension must never reload a tab"); },
+      async reload(tabId) {
+        tabCalls.push({ reload: tabId });
+        assert.equal(tabId, data.dedicatedSyncTab?.tabId, "Only the recorded sync tab can be reloaded");
+        assert.notEqual(tabId, 1, "A user-opened tab must never be reloaded");
+        assert.equal(typeof data.lastDedicatedTabReloadAt, "number", "Reload time is stored before reloading");
+        if (reloadError) throw reloadError;
+        const tab = tabs.get(tabId);
+        emitTabUpdated(tabId, { status: "complete" });
+        tab.status = "loading";
+        emitTabUpdated(tabId, { status: "loading" });
+        emitTabUpdated(1, { status: "complete" });
+        if (autoCompleteReload) setImmediate(() => completeTabLoad(tabId));
+      },
       async update(tabId, properties) {
         tabCalls.push({ update: { ...properties }, id: tabId });
         assert.deepEqual(Object.keys(properties), ["autoDiscardable"]);
@@ -239,7 +261,7 @@ async function loadBackground({
         await beforeCollect?.(collections);
         // Run the real serialized collector against a fake page.
         const page = fakePage({
-          auth,
+          auth: typeof auth === "function" ? auth(collections) : auth,
           respond: () => pageResponse(collections),
           onRequest: (entry) => spotjobsRequests.push(entry)
         });
@@ -279,7 +301,7 @@ async function loadBackground({
     const snapshot = await decryptSnapshot(envelope, secrets);
     assertNoSentinel("decrypted snapshot", snapshot);
     assert.equal(snapshot.records.length, 1);
-    assert.equal(snapshot.sourceVersion, "spotlog-edge/0.3.0");
+    assert.equal(snapshot.sourceVersion, "spotlog-edge/0.3.1");
     uploads += 1;
     events.push(`upload-${uploads}`);
     if (uploadStatus !== 200) return json({ error: "storage" }, uploadStatus);
@@ -288,6 +310,7 @@ async function loadBackground({
   await import(`../background.js?test=${++importId}`);
   await new Promise((resolve) => setImmediate(resolve));
   const creates = () => tabCalls.filter((call) => call.create);
+  const reloads = () => tabCalls.filter((call) => Number.isInteger(call.reload)).map((call) => call.reload);
   const assertNoLeaks = () => {
     assertNoSentinel("storage writes", storageWrites);
     assertNoSentinel("status writes", statusWrites);
@@ -295,7 +318,8 @@ async function loadBackground({
     assertNoSentinel("final storage", data);
   };
   return {
-    data, sessionData, alarms, listeners, listenerSets, events, tabs, tabCalls, collectedTabIds, creates, emitTabUpdated,
+    data, sessionData, alarms, listeners, listenerSets, events, tabs, tabCalls, collectedTabIds, creates, reloads,
+    emitTabUpdated, completeTabLoad,
     storageWrites, statusWrites, bridgeRequests, spotjobsRequests, assertNoLeaks,
     collections: () => collections, uploads: () => uploads
   };
@@ -307,10 +331,12 @@ const advance = (ms) => { clockOffset += ms; };
 test.beforeEach(() => {
   clockOffset = 0;
   Date.now = () => realDateNow() + clockOffset;
+  globalThis.setTimeout = (callback, delay, ...args) => realSetTimeout(callback, delay === 2_500 ? 0 : delay, ...args);
 });
 
 test.afterEach(() => {
   Date.now = realDateNow;
+  globalThis.setTimeout = realSetTimeout;
   globalThis.chrome = originalChrome;
   globalThis.fetch = originalFetch;
   globalThis.window = originalWindow;
@@ -332,7 +358,11 @@ test("remote alarm makes one SPOTJOBS GET, encrypts/uploads it, then completes t
   h.assertNoLeaks();
 });
 
-test("the sentinel token never reaches storage, status, or bridge requests", async () => {
+test("the sentinel token never reaches storage, status, logs, or bridge requests", async (t) => {
+  const logs = [];
+  for (const method of ["debug", "log", "info", "warn", "error"]) {
+    t.mock.method(console, method, (...args) => { logs.push(format(...args)); });
+  }
   const scenarios = [
     {},
     { pageResponse: () => json({}, 401) },
@@ -340,16 +370,20 @@ test("the sentinel token never reaches storage, status, or bridge requests", asy
     { pageResponse: () => { throw new TypeError(`boom ${SENTINEL_TOKEN} ${SENTINEL_KEY}`); } },
     { pageResponse: () => new Response(`not json ${SENTINEL_TOKEN}`) },
     { auth: "expired" },
-    { auth: "missing" }
+    { auth: "missing" },
+    { ...EXISTING_DEDICATED_TAB, auth: "expired", reloadError: new Error(`reload failed ${SENTINEL_TOKEN}`) },
+    { ...EXISTING_DEDICATED_TAB, auth: (count) => count < 3 ? "expired" : "valid" }
   ];
   for (const scenario of scenarios) {
     const h = await loadBackground(scenario);
     await h.listeners.alarm({ name: "spotlog-remote-refresh" });
     advance(2 * MINUTE);
-    await sync(h);
+    const response = await sync(h);
     h.assertNoLeaks();
+    assertNoSentinel("sync response", response);
     assert.ok(h.statusWrites.length > 0);
   }
+  assertNoSentinel("console", logs);
 });
 
 test("an expired SPOTJOBS login is reported to the phone as auth_required", async () => {
@@ -370,13 +404,116 @@ test("a missing auth record is auth-required without any SPOTJOBS request", asyn
   assert.equal(h.spotjobsRequests.length, 0);
 });
 
-test("a stale token is a safe error without any SPOTJOBS request", async () => {
-  const h = await loadBackground({ auth: "expired" });
+test("a stale token reloads only the stored sync tab and waits for its fresh load before one GET", async () => {
+  const h = await loadBackground({
+    ...EXISTING_DEDICATED_TAB,
+    autoCompleteReload: false,
+    auth: (count) => count < 4 ? "expired" : "valid"
+  });
+  const pending = sync(h);
+  try {
+    await waitUntil(() => h.reloads().length === 1);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(h.collections(), 1, "the old complete status and the other tab's completion are ignored");
+    assert.equal(h.spotjobsRequests.length, 0);
+  } finally {
+    h.completeTabLoad(DEDICATED_TAB_ID);
+  }
+
+  const response = await pending;
+  assert.equal(response.status.state, "success");
+  assert.equal(h.collections(), 4);
+  assert.deepEqual(h.reloads(), [DEDICATED_TAB_ID]);
+  assert.deepEqual(h.collectedTabIds, Array(4).fill(DEDICATED_TAB_ID));
+  assert.ok(!h.tabCalls.some((call) => call === "get-1" || call.id === 1));
+  assert.deepEqual(h.spotjobsRequests.map(({ url, method }) => ({ url, method })), [{ url: SPOTJOBS_URL, method: "GET" }]);
+  assert.equal(h.uploads(), 1);
+  assert.equal(h.listenerSets.tab.size, 0);
+});
+
+test("a token that stays stale exhausts the wait without another reload or any SPOTJOBS GET", async () => {
+  const h = await loadBackground({ ...EXISTING_DEDICATED_TAB, auth: "expired" });
   const response = await sync(h);
   assert.equal(response.status.state, "error");
-  assert.equal(response.status.message, "SPOTJOBSのログイン情報を更新できませんでした。PCのEdgeでSPOTJOBSを開いたままにして、しばらくしてから再試行してください。");
+  assert.equal(response.status.message, TOKEN_STALE_MESSAGE);
   assert.equal(h.spotjobsRequests.length, 0);
+  assert.equal(h.collections(), 9);
+  assert.deepEqual(h.reloads(), [DEDICATED_TAB_ID]);
+});
+
+test("the stored reload time blocks another reload for 55 minutes", async () => {
+  const h = await loadBackground({ ...EXISTING_DEDICATED_TAB, auth: "expired" });
+  await sync(h);
+  const firstReloadAt = h.data.lastDedicatedTabReloadAt;
+  const previousCollections = h.collections();
+  advance(54 * MINUTE);
+
+  const response = await sync(h);
+  assert.equal(response.status.state, "error");
+  assert.equal(response.status.message, TOKEN_STALE_MESSAGE);
+  assert.equal(h.collections(), previousCollections + 1);
+  assert.deepEqual(h.reloads(), [DEDICATED_TAB_ID]);
+  assert.equal(h.data.lastDedicatedTabReloadAt, firstReloadAt);
+  assert.equal(h.spotjobsRequests.length, 0);
+
+  advance(MINUTE);
+  await sync(h);
+  assert.deepEqual(h.reloads(), [DEDICATED_TAB_ID, DEDICATED_TAB_ID]);
+  assert.ok(h.data.lastDedicatedTabReloadAt > firstReloadAt);
+});
+
+test("the reload limit survives a service worker restart", async () => {
+  const first = await loadBackground({ ...EXISTING_DEDICATED_TAB, auth: "expired" });
+  await sync(first);
+  assert.deepEqual(first.reloads(), [DEDICATED_TAB_ID]);
+  advance(2 * MINUTE);
+
+  const restarted = await loadBackground({
+    ...EXISTING_DEDICATED_TAB,
+    storedData: structuredClone(first.data),
+    sessionTabId: first.sessionData.dedicatedSyncTabSession.tabId,
+    auth: "expired"
+  });
+  const response = await sync(restarted);
+  assert.equal(response.status.message, TOKEN_STALE_MESSAGE);
+  assert.deepEqual(restarted.reloads(), []);
+  assert.equal(restarted.collections(), 1);
+  assert.equal(restarted.spotjobsRequests.length, 0);
+  assert.equal(restarted.data.lastDedicatedTabReloadAt, first.data.lastDedicatedTabReloadAt);
+});
+
+test("a future reload timestamp is overwritten after the clock changes", async () => {
+  const future = Date.now() + 10 * MINUTE;
+  const h = await loadBackground({
+    ...EXISTING_DEDICATED_TAB,
+    storedData: { lastDedicatedTabReloadAt: future },
+    auth: (count) => count === 1 ? "expired" : "valid"
+  });
+  const response = await sync(h);
+  assert.equal(response.status.state, "success");
+  assert.deepEqual(h.reloads(), [DEDICATED_TAB_ID]);
+  assert.ok(h.data.lastDedicatedTabReloadAt < future);
+});
+
+test("a sync tab opened in this run waits for the stale token to refresh without reloading", async () => {
+  const h = await loadBackground({ auth: (count) => count < 3 ? "expired" : "valid" });
+  const response = await sync(h);
+  assert.equal(response.status.state, "success");
+  assert.equal(h.creates().length, 1);
+  assert.deepEqual(h.collectedTabIds, Array(3).fill(h.creates()[0].id));
+  assert.deepEqual(h.reloads(), []);
+  assert.equal(h.data.lastDedicatedTabReloadAt, undefined);
+  assert.equal(h.spotjobsRequests.length, 1);
+});
+
+test("a rejected reload fails without another collection and cleans up the listener", async () => {
+  const h = await loadBackground({ ...EXISTING_DEDICATED_TAB, auth: "expired", reloadError: new Error("tab closed") });
+  const response = await sync(h);
+  assert.equal(response.status.state, "error");
   assert.equal(h.collections(), 1);
+  assert.equal(h.spotjobsRequests.length, 0);
+  assert.deepEqual(h.reloads(), [DEDICATED_TAB_ID]);
+  assert.equal(h.listenerSets.tab.size, 0);
 });
 
 test("API and format errors use fixed messages, never raw text", async () => {
@@ -394,13 +531,35 @@ test("API and format errors use fixed messages, never raw text", async () => {
   }
 });
 
-test("a collection failure is never retried in the same run", async () => {
+test("a failed GET with a fresh token never reloads or retries", async () => {
   const h = await loadBackground({ pageResponse: () => json({}, 500) });
   const response = await sync(h);
   assert.equal(response.status.state, "error");
   assert.equal(h.collections(), 1);
   assert.equal(h.spotjobsRequests.length, 1);
   assert.equal(h.uploads(), 0);
+  assert.deepEqual(h.reloads(), []);
+});
+
+test("a failed GET after a token refresh never retries", async () => {
+  for (const pageResponse of [
+    () => json({}, 401),
+    () => json({}, 403),
+    () => json({}, 503),
+    () => { throw new TypeError("network unavailable"); }
+  ]) {
+    const h = await loadBackground({
+      ...EXISTING_DEDICATED_TAB,
+      auth: (count) => count === 1 ? "expired" : "valid",
+      pageResponse
+    });
+    const response = await sync(h);
+    assert.ok(["auth-required", "error"].includes(response.status.state));
+    assert.deepEqual(h.reloads(), [DEDICATED_TAB_ID]);
+    assert.equal(h.collections(), 2);
+    assert.equal(h.spotjobsRequests.length, 1);
+    assert.equal(h.uploads(), 0);
+  }
 });
 
 test("a second sync within 60 seconds does not collect and returns the previous status", async () => {
@@ -493,6 +652,7 @@ test("reuses the stored tab as-is, even when discarded or loading, without reloa
     await sync(h);
     assert.equal(h.creates().length, 0);
     assert.deepEqual(h.collectedTabIds, [50, 50]);
+    assert.deepEqual(h.reloads(), []);
   }
 });
 

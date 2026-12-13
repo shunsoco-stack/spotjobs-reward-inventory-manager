@@ -14,7 +14,7 @@ export interface SpotJobsSyncRecord {
 }
 
 /** Explicit allowlist of collector builds whose v1 snapshot shape has been verified. */
-const SUPPORTED_SOURCE_VERSIONS = ["spotlog-edge/0.1.0", "spotlog-edge/0.2.0", "spotlog-edge/0.2.1", "spotlog-edge/0.3.0"] as const;
+const SUPPORTED_SOURCE_VERSIONS = ["spotlog-edge/0.1.0", "spotlog-edge/0.2.0", "spotlog-edge/0.2.1", "spotlog-edge/0.3.0", "spotlog-edge/0.3.1"] as const;
 export type SupportedSourceVersion = typeof SUPPORTED_SOURCE_VERSIONS[number];
 
 function isSupportedSourceVersion(value: unknown): value is SupportedSourceVersion {
